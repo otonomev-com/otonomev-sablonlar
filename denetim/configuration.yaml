@@ -557,3 +557,4 @@ automation sablonlar:
 
 
 automation duz: !include_dir_list otomasyonlar
+automation duz_en: !include_dir_list otomasyonlar-en

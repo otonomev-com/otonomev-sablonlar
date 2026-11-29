@@ -1,0 +1,42 @@
+alias: Robot vacuum finished or stuck
+description: >-
+  Sends a notification to your phone when the robot vacuum finishes cleaning and returns to its dock, or gets stuck with
+  an error. (OtonomEv, O42)
+mode: queued
+max: 10
+triggers:
+  - trigger: state
+    entity_id: vacuum.robot_vacuum   # (entity ID of your robot vacuum)
+    from:
+      - cleaning
+      - returning
+    to: docked
+    id: finished
+  - trigger: state
+    entity_id: vacuum.robot_vacuum   # (same as above)
+    to: error
+    id: stuck
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: finished
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: notify.phone   # (your phone's notification entity)
+            data:
+              title: Cleaning finished
+              message: "{{ trigger.to_state.name }} finished cleaning and returned to its dock ({{ now().strftime('%H:%M') }})."
+      - conditions:
+          - condition: trigger
+            id: stuck
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: notify.phone   # (same as above)
+            data:
+              title: Vacuum stuck
+              message: >-
+                {{ trigger.to_state.name }} ran into a problem and stopped ({{ now().strftime('%H:%M') }}). Check the
+                vacuum's app for details.

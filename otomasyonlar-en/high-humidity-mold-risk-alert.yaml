@@ -1,0 +1,23 @@
+alias: Humidity high for too long
+description: >-
+  Sends a notification to your phone if room humidity stays above 60% for 3 hours; once per high-humidity period.
+  (OtonomEv, O41)
+mode: queued
+max: 10
+triggers:
+  - trigger: numeric_state
+    entity_id:
+      - sensor.bedroom_humidity   # (entity IDs of your humidity sensors)
+      - sensor.bathroom_humidity
+    above: 60   # (humidity threshold, %)
+    for:
+      hours: 3   # (wait duration)
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      title: Humidity high for too long
+      message: >-
+        {{ trigger.to_state.name }} has been above the threshold for a long time, currently {{ trigger.to_state.state | float(0) | round(0) | int }}%.
+        Time to ventilate the room or reduce humidity.

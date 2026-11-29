@@ -1,0 +1,20 @@
+alias: Heating schedule
+description: Sets the thermostat to 21 °C when a schedule block starts, and to 17 °C when it ends. (OtonomEv, O40)
+mode: queued
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: schedule.heating_schedule   # (entity ID of the Schedule helper)
+    to: "on"
+    id: started
+  - trigger: state
+    entity_id: schedule.heating_schedule   # (same as above)
+    to: "off"
+    id: ended
+conditions: []
+actions:
+  - action: climate.set_temperature
+    target:
+      entity_id: climate.boiler   # (entity ID of your thermostat or radiator valve)
+    data:
+      temperature: "{{ 21 if trigger.id == 'started' else 17 }}"   # (21: during scheduled hours, 17: outside schedule)

@@ -1,0 +1,24 @@
+alias: Motion-activated light
+description: Turns on the light when motion is detected, and turns it off 2 minutes after motion stops. (OtonomEv, O1)
+mode: restart
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.hallway_motion   # (entity ID of your motion sensor)
+    from: "off"
+    to: "on"
+conditions: []
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.hallway   # (entity ID of your light)
+  - wait_for_trigger:
+      - trigger: state
+        entity_id: binary_sensor.hallway_motion   # (same sensor as above)
+        from: "on"
+        to: "off"
+  - delay:
+      minutes: 2   # (how many minutes the light stays on after motion stops)
+  - action: light.turn_off
+    target:
+      entity_id: light.hallway   # (same light as above)

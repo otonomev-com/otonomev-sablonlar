@@ -9,6 +9,7 @@ sitede kendi sayfasında anlatılır; oradaki "Home Assistant'ıma aktar" düğm
 | --- | --- |
 | `blueprints/automation/otonomev/` | Şablonlar (blueprint). Home Assistant'a içe aktarılır; sen yalnızca cihazlarını seçersin. |
 | `blueprints/automation/otonomev-en/` | Aynı şablonların İngilizcesi (aynı mantık, İngilizce adlar ve bildirim metinleri). |
+| `otomasyonlar-en/` | Düz YAML'ların İngilizcesi. |
 | `otomasyonlar/` | Aynı otomasyonların düz YAML hâli. Kendi varlık kimliklerini yazıp otomasyon düzenleyicisine yapıştırırsın. |
 | `denetim/`, `.github/workflows/` | Otomatik denetim (aşağıda). Home Assistant'ına kurman gerekmez. |
 

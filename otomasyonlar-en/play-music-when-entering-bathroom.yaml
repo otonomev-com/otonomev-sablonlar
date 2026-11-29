@@ -1,0 +1,33 @@
+alias: Play music when entering bathroom
+description: Plays music on the speaker when someone is detected in the bathroom, and stops it after 1 minute of no occupancy. (OtonomEv, O37)
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.bathroom_presence   # (entity ID of your presence sensor)
+    from: "off"
+    to: "on"
+conditions: []
+actions:
+  - action: media_player.volume_set
+    target:
+      entity_id: media_player.bathroom_speaker   # (entity ID of your speaker)
+    data:
+      volume_level: 0.3   # (volume level: 0.3 means 30 percent)
+    continue_on_error: true
+  - action: media_player.play_media
+    target:
+      entity_id: media_player.bathroom_speaker   # (same speaker as above)
+    data:
+      media:
+        media_content_id: media-source://radio_browser/station-id   # (after saving, open this action in the UI and pick your station)
+        media_content_type: audio/mpeg
+  - wait_for_trigger:
+      - trigger: state
+        entity_id: binary_sensor.bathroom_presence   # (same sensor as above)
+        to: "off"
+        for:
+          minutes: 1   # (how many minutes the bathroom stays empty before stopping music)
+  - action: media_player.media_stop
+    target:
+      entity_id: media_player.bathroom_speaker   # (same speaker as above)

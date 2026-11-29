@@ -1,0 +1,17 @@
+alias: Water leak alert
+description: Sends an immediate notification to your phone when any water leak sensor detects water. (OtonomEv, O8)
+mode: queued
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.bathroom_water_leak   # (entity IDs of your water leak sensors; one or more lines)
+      - binary_sensor.kitchen_water_leak
+    to: "on"
+conditions: []
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      title: Water leak!
+      message: "{{ trigger.to_state.name }} detected water."

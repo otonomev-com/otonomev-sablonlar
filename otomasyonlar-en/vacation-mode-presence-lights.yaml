@@ -1,0 +1,51 @@
+alias: Vacation mode lights
+description: >-
+  While vacation mode is on, turns on the living room light at sunset, turns it off and turns on the bedroom light at
+  23:00, and turns that off at 23:45. Each step is randomly delayed by 0–15 minutes. (OtonomEv, O20)
+mode: queued
+max_exceeded: silent
+triggers:
+  - trigger: sun
+    event: sunset
+    id: evening
+  - trigger: time
+    at: "23:00:00"   # (bedtime)
+    id: bedtime
+  - trigger: time
+    at: "23:45:00"   # (turn-off time)
+    id: turn_off
+conditions:
+  - condition: state
+    entity_id: input_boolean.vacation_mode   # (entity ID of your vacation mode helper)
+    state: "on"
+actions:
+  - delay:
+      seconds: "{{ range(0, 15 * 60 + 1) | random }}"
+  - condition: state
+    entity_id: input_boolean.vacation_mode   # (same as above)
+    state: "on"
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: evening
+        sequence:
+          - action: homeassistant.turn_on
+            target:
+              entity_id: light.living_room   # (light to turn on in the evening)
+      - conditions:
+          - condition: trigger
+            id: bedtime
+        sequence:
+          - action: homeassistant.turn_off
+            target:
+              entity_id: light.living_room   # (same as above)
+          - action: homeassistant.turn_on
+            target:
+              entity_id: light.bedroom   # (light to turn on at bedtime)
+      - conditions:
+          - condition: trigger
+            id: turn_off
+        sequence:
+          - action: homeassistant.turn_off
+            target:
+              entity_id: light.bedroom   # (same as above)

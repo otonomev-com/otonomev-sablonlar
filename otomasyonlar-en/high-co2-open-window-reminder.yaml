@@ -1,0 +1,34 @@
+alias: High CO2, open the window
+description: >-
+  Sends an "open the window" notification when room CO2 stays above 1000 ppm for 5 minutes; once it drops back below
+  1000 ppm, notifies you that you can close the window. (OtonomEv, O23)
+mode: parallel
+max: 10
+triggers:
+  - trigger: numeric_state
+    entity_id:
+      - sensor.bedroom_co2   # (entity IDs of your CO2 sensors)
+    above: 1000   # (CO2 threshold, ppm)
+    for:
+      minutes: 5   # (wait duration)
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      title: Open the window
+      message: >-
+        {{ trigger.to_state.name }} is currently {{ trigger.to_state.state | float(0) | round(0) | int }} ppm. Time to
+        ventilate the room for a few minutes.
+  - wait_template: "{{ states(trigger.entity_id) | float(1000) < 1000 }}"   # (both numbers match the threshold above)
+    timeout:
+      hours: 3
+    continue_on_timeout: false
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (same as above)
+    data:
+      title: You can close the window
+      message: >-
+        {{ state_attr(trigger.entity_id, 'friendly_name') or trigger.to_state.name }} is now
+        {{ states(trigger.entity_id) | float(0) | round(0) | int }} ppm.

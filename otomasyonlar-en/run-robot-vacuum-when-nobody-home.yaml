@@ -1,0 +1,29 @@
+alias: Run robot vacuum when nobody is home
+description: Starts the robot vacuum after the home has been empty for 10 minutes; only between 09:00 and 20:00. Notifies your phone. (OtonomEv, O12)
+mode: single
+triggers:
+  - trigger: state
+    entity_id: zone.home   # (Home zone tracking how many people are home)
+    to: "0"
+    for:
+      minutes: 10   # (how many minutes to wait after the last person leaves)
+  - trigger: time
+    at: "09:00:00"   # (earliest time; if the home emptied earlier, the vacuum starts at this time)
+conditions:
+  - condition: state
+    entity_id: zone.home
+    state: "0"
+    for:
+      minutes: 10   # (same wait duration as above)
+  - condition: time
+    after: "09:00:00"   # (earliest time)
+    before: "20:00:00"   # (latest time)
+actions:
+  - action: vacuum.start
+    target:
+      entity_id: vacuum.robot_vacuum   # (entity ID of your robot vacuum)
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      message: Nobody is home; the robot vacuum has started cleaning.

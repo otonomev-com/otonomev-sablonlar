@@ -1,0 +1,20 @@
+alias: Turn on heating when room gets cold
+description: Turns on the closed radiator valve to 21 degrees when the room stays below 19 degrees for 5 minutes. (OtonomEv, O9)
+mode: single
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.bedroom_temperature   # (room temperature sensor)
+    below: 19   # (turn-on temperature, °C)
+    for:
+      minutes: 5   # (how many minutes temperature stays below this value)
+conditions:
+  - condition: state
+    entity_id: climate.bedroom_valve   # (radiator valve or thermostat)
+    state: "off"
+actions:
+  - action: climate.set_temperature
+    target:
+      entity_id: climate.bedroom_valve   # (same as above)
+    data:
+      temperature: 21   # (target temperature, °C)
+      hvac_mode: heat

@@ -1,0 +1,35 @@
+alias: Door opened while away
+description: >-
+  Sends a notification to your phone if a door opens while nobody is home; if nobody is home 1 minute later, sounds the
+  siren for 2 minutes. (OtonomEv, O39)
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.entryway_door   # (entity ID of your door sensor)
+    from: "off"
+    to: "on"
+conditions:
+  - condition: state
+    entity_id: zone.home
+    state: "0"   # (number of people home; 0 = nobody home)
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      title: Opened while away
+      message: "{{ trigger.to_state.name if trigger.to_state is defined else 'Door' }} opened at {{ now().strftime('%H:%M') }}."
+  - delay:
+      seconds: 60   # (delay before siren)
+  - condition: state
+    entity_id: zone.home
+    state: "0"   # (siren will not sound if someone arrives home during this delay)
+  - action: siren.turn_on
+    target:
+      entity_id: siren.siren   # (entity ID of your siren)
+  - delay:
+      minutes: 2   # (siren duration)
+  - action: siren.turn_off
+    target:
+      entity_id: siren.siren   # (same as above)

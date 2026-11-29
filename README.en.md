@@ -8,7 +8,8 @@ Open-source Home Assistant automation blueprints and YAML examples maintained by
 | --- | --- |
 | `blueprints/automation/otonomev/` | Turkish automation blueprints (`min_version: 2026.11.0`). |
 | `blueprints/automation/otonomev-en/` | English automation blueprints (`min_version: 2026.11.0`). Import directly into Home Assistant and select your entities. |
-| `otomasyonlar/` | Plain YAML examples for pasting directly into the Home Assistant automation editor. |
+| `otomasyonlar/` | Plain YAML examples (Turkish) for pasting directly into the Home Assistant automation editor. |
+| `otomasyonlar-en/` | The same plain YAML examples in English. |
 | `denetim/`, `.github/workflows/` | Automated YAML lint and Home Assistant `check_config` validation (not needed on your Home Assistant instance). |
 
 ## Design Rules

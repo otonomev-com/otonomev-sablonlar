@@ -1,0 +1,28 @@
+alias: "Night mode: turn off lights with one tap, report open doors and windows"
+description: Turns off all lights when the night mode button is pressed and notifies your phone of any open doors or windows. (OtonomEv, O10)
+mode: single
+triggers:
+  - trigger: state
+    entity_id: input_button.night_mode   # (night mode button)
+    not_from: unavailable
+    not_to:
+      - unavailable
+      - unknown
+conditions: []
+actions:
+  - action: light.turn_off
+    target:
+      entity_id: all   # (all lights in the home)
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      title: Night mode
+      message: >-
+        {% set open_sensors = states.binary_sensor
+          | selectattr('state', 'eq', 'on')
+          | selectattr('attributes.device_class', 'defined')
+          | selectattr('attributes.device_class', 'in', ['door', 'window', 'garage_door', 'opening'])
+          | map(attribute='name') | list %}
+        {% if open_sensors | count > 0 %}Lights turned off. Left open: {{ open_sensors | join(', ') }}.{% else %}Lights turned off.
+        All doors and windows are closed.{% endif %}

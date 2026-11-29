@@ -41,7 +41,7 @@ jobs:
           KURALLAR: "{extends: default, rules: {line-length: {max: 160}, document-start: disable, truthy: {check-keys: false}}}"
         run: |
           python -m pip install --disable-pip-version-check --quiet yamllint==1.38.0
-          yamllint --strict -d "$KURALLAR" blueprints otomasyonlar denetim .github
+          yamllint --strict -d "$KURALLAR" blueprints otomasyonlar otomasyonlar-en denetim .github
 
   home-assistant:
     name: Home Assistant (${{ matrix.kanal }})
@@ -77,6 +77,7 @@ jobs:
           cp -r blueprints/automation/otonomev denetim/blueprints/automation/
           cp -r blueprints/automation/otonomev-en denetim/blueprints/automation/
           cp -r otomasyonlar denetim/otomasyonlar
+          cp -r otomasyonlar-en denetim/otomasyonlar-en
       - name: check_config
         run: |
           set -o pipefail

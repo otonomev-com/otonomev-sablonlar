@@ -1,0 +1,43 @@
+alias: Report low-battery devices
+description: Lists all devices with battery below 20% in a single phone notification every day at 10:00. (OtonomEv, O5)
+mode: single
+triggers:
+  - trigger: time
+    at: "10:00:00"   # (time of day to receive the list)
+variables:
+  threshold: 20   # (percentage; devices below this battery level are listed)
+  excluded: []   # (battery sensors to exclude, e.g. ["sensor.remote_battery"])
+  low_devices: >-
+    {% set ignore_list = integration_entities('mobile_app') + excluded %}
+    {% set ns = namespace(items=[], names=[]) %}
+    {% for s in states.sensor
+         | selectattr('attributes.device_class', 'defined')
+         | selectattr('attributes.device_class', 'eq', 'battery')
+         | selectattr('state', 'is_number')
+         | rejectattr('entity_id', 'in', ignore_list) %}
+      {% if s.state | float < threshold | float %}
+        {% set name = device_name(s.entity_id) or s.name %}
+        {% set ns.items = ns.items + [name ~ ' (' ~ (s.state | float | round(0) | int) ~ '%)'] %}
+        {% set ns.names = ns.names + [name] %}
+      {% endif %}
+    {% endfor %}
+    {% for s in states.binary_sensor
+         | selectattr('attributes.device_class', 'defined')
+         | selectattr('attributes.device_class', 'eq', 'battery')
+         | selectattr('state', 'eq', 'on')
+         | rejectattr('entity_id', 'in', ignore_list) %}
+      {% set name = device_name(s.entity_id) or s.name %}
+      {% if name not in ns.names %}
+        {% set ns.items = ns.items + [name ~ ' (low battery)'] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.items }}
+conditions:
+  - condition: template
+    value_template: "{{ low_devices | count > 0 }}"
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      message: "Low-battery devices: {{ low_devices | join(', ') }}"

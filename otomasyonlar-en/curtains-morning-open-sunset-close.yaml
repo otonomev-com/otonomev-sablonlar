@@ -1,0 +1,30 @@
+alias: Open curtains in the morning, close at sunset
+description: >-
+  Opens the living room curtains at 07:30 on weekdays and 09:30 on weekends; closes them every evening at sunset.
+  (OtonomEv, O14)
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: time
+    at: "07:30:00"   # (weekday opening time)
+    weekday: [mon, tue, wed, thu, fri]
+    id: open
+  - trigger: time
+    at: "09:30:00"   # (weekend opening time)
+    weekday: [sat, sun]
+    id: open
+  - trigger: sun
+    event: sunset
+    id: close
+actions:
+  - if:
+      - condition: trigger
+        id: open
+    then:
+      - action: cover.open_cover
+        target:
+          entity_id: cover.living_room_curtains   # (entity ID of your curtains)
+    else:
+      - action: cover.close_cover
+        target:
+          entity_id: cover.living_room_curtains   # (same as above)

@@ -1,0 +1,20 @@
+alias: Calendar reminder
+description: Sends a notification to your phone 30 minutes before each calendar event; skips all-day events. (OtonomEv, O13)
+mode: queued
+max_exceeded: silent
+triggers:
+  - trigger: calendar
+    event: start
+    entity_id: calendar.home   # (entity ID of your calendar)
+    offset: "-00:30:00"   # (how far in advance; minus sign means "before")
+conditions:
+  - condition: template
+    value_template: "{{ not trigger.calendar_event.all_day }}"
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      title: Upcoming event
+      message: >-
+        {{ trigger.calendar_event.summary }}, at {{ as_local(as_datetime(trigger.calendar_event.start)).strftime('%H:%M') }}

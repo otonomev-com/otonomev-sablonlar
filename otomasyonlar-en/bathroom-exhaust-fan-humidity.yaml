@@ -1,0 +1,24 @@
+alias: Bathroom exhaust fan on high humidity
+description: Turns on the fan when bathroom humidity rises above 70%, and stops it when it drops below 60% for 2 minutes. (OtonomEv, O16)
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.bathroom_humidity   # (entity ID of the bathroom humidity sensor)
+    above: 70   # (humidity threshold to turn on the fan, %)
+conditions: []
+actions:
+  - action: homeassistant.turn_on
+    target:
+      entity_id: fan.bathroom_fan   # (entity ID of the fan, relay, or plug)
+  - wait_for_trigger:
+      - trigger: numeric_state
+        entity_id: sensor.bathroom_humidity   # (same sensor as above)
+        below: 60   # (humidity threshold to turn off the fan, %)
+        for:
+          minutes: 2
+    timeout:
+      minutes: 60   # (maximum minutes the fan runs even if humidity does not drop)
+  - action: homeassistant.turn_off
+    target:
+      entity_id: fan.bathroom_fan   # (same as above)

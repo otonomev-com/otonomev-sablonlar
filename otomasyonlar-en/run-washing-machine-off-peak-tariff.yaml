@@ -1,0 +1,33 @@
+alias: Run the washing machine in the night tariff period
+description: >-
+  If the "Machine ready" toggle is on, turns on the washing machine's plug at 23:00, turns the toggle off and notifies
+  your phone. If you turn the toggle on after 23:00 and before 06:00, the machine starts right away. (OtonomEv, O31)
+mode: single
+triggers:
+  - trigger: time
+    at: "23:00:00"   # (start time)
+    id: saat
+  - trigger: state
+    entity_id: input_boolean.machine_ready   # (entity ID of the Machine ready toggle)
+    to: "on"
+    id: hazir
+conditions:
+  - condition: state
+    entity_id: input_boolean.machine_ready   # (same as above)
+    state: "on"
+  - condition: time
+    after: "23:00:00"   # (same as the start time)
+    before: "06:00:00"   # (time the night period ends)
+actions:
+  - action: switch.turn_on
+    target:
+      entity_id: switch.washing_machine_plug   # (entity ID of the plug the machine is plugged into)
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.machine_ready   # (same as above)
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notify entity)
+    data:
+      title: Washing machine started
+      message: "You're in the night period; the machine was started (at {{ now().strftime('%H:%M') }})."

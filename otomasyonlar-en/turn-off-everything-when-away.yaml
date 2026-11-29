@@ -1,0 +1,23 @@
+alias: Turn off everything when the last person leaves
+description: Waits 10 minutes after the last person leaves; turns off all lights and plugs, and notifies your phone. (OtonomEv, O6)
+mode: single
+triggers:
+  - trigger: state
+    entity_id: zone.home   # (Home zone tracking how many people are home)
+    to: "0"
+    for:
+      minutes: 10   # (how many minutes to wait after the last person leaves)
+conditions: []
+actions:
+  - action: light.turn_off
+    target:
+      entity_id: all   # (all lights in the home)
+  - action: switch.turn_off
+    target:
+      entity_id:
+        - switch.tv_unit   # (plugs to turn off; do not include the fridge or router plug)
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      message: Nobody is home; lights and plugs have been turned off.

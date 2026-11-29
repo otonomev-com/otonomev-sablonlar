@@ -1,0 +1,23 @@
+alias: Washing machine finished
+description: Sends a notification to your phone when the washing machine finishes running. (OtonomEv, O4)
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.washing_machine_plug_power   # (power sensor of the plug the machine is connected to)
+    above: 10   # (running threshold, watts)
+    for:
+      minutes: 1
+conditions: []
+actions:
+  - wait_for_trigger:
+      - trigger: numeric_state
+        entity_id: sensor.washing_machine_plug_power   # (same sensor as above)
+        below: 5   # (finished threshold, watts)
+        for:
+          minutes: 5   # (wait time: machine is considered finished after power stays low for this many minutes)
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      message: "Washing machine finished."   # (text shown in the notification)

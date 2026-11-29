@@ -1,0 +1,21 @@
+alias: Turn off light left on
+description: Turns off a light after it has been on for 1 hour and notifies your phone. (OtonomEv, O38)
+mode: parallel
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id:
+      - light.kids_room   # (entity ID of the light or plug to monitor; you can list multiple lines)
+    to: "on"
+    for:
+      minutes: 60   # (how many minutes it stays on)
+conditions: []
+actions:
+  - action: homeassistant.turn_off
+    target:
+      entity_id: "{{ trigger.entity_id }}"
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      message: "{{ trigger.to_state.name }} was on for 1 hour and has been turned off."   # (if you changed the duration, update it here too)

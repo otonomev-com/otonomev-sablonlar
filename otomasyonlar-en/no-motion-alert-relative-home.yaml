@@ -1,0 +1,57 @@
+alias: No motion for a long time at relative's home
+description: >-
+  Sends a notification to your phone between 11:00 and 21:00 if none of the motion sensors at your relative's home
+  detect motion for 3 hours; sends a second notification when motion is detected again. Not a medical or emergency
+  system. (OtonomEv, O19)
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.living_room_motion_sensor   # (motion sensors at your relative's home)
+      - binary_sensor.kitchen_motion_sensor
+    to: "off"
+    for:
+      hours: 3   # (inactivity duration)
+  - trigger: state
+    entity_id:
+      - binary_sensor.living_room_motion_sensor   # (same as above)
+      - binary_sensor.kitchen_motion_sensor
+    to: unavailable
+    for:
+      hours: 3   # (inactivity duration)
+  - trigger: time
+    at: "11:00:00"   # (check start time: wake-up time + inactivity duration)
+conditions:
+  - condition: time
+    after: "11:00:00"   # (check start time)
+    before: "21:00:00"   # (check end time)
+  - condition: template
+    value_template: >-
+      {# (same sensors as above, duration matches the inactivity duration) #}
+      {% set sensors = expand('binary_sensor.living_room_motion_sensor', 'binary_sensor.kitchen_motion_sensor') %}
+      {% set cutoff = now() - timedelta(hours=3) %}
+      {{ sensors | selectattr('state', 'eq', 'on') | list | count == 0
+         and sensors | selectattr('last_changed', 'gt', cutoff) | list | count == 0 }}
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      title: No motion for a long time
+      message: "None of the selected sensors have detected motion for a long time ({{ now().strftime('%H:%M') }})."
+  - wait_for_trigger:
+      - trigger: state
+        entity_id:
+          - binary_sensor.living_room_motion_sensor   # (same as above)
+          - binary_sensor.kitchen_motion_sensor
+        to: "on"
+    timeout:
+      hours: 12
+    continue_on_timeout: false
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (same as above)
+    data:
+      title: Motion detected again
+      message: "{{ wait.trigger.to_state.name }} detected motion ({{ now().strftime('%H:%M') }})."

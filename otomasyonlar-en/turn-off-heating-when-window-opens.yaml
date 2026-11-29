@@ -1,0 +1,31 @@
+alias: Turn off heating when window opens
+description: >-
+  Turns off the active boiler when a window stays open for 2 minutes; restores its previous mode and temperature once
+  the window closes. (OtonomEv, O15)
+mode: single
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.living_room_window   # (window or balcony door sensor)
+    to: "on"
+    for:
+      minutes: 2   # (how many minutes the window stays open)
+conditions:
+  - condition: state
+    entity_id: climate.boiler   # (air conditioner, thermostat, or radiator valve)
+    state: [heat, cool, heat_cool, auto, dry, fan_only]
+actions:
+  - action: scene.create
+    data:
+      scene_id: before_window_opened   # (a unique name for each automation)
+      snapshot_entities:
+        - climate.boiler   # (same as above)
+  - action: climate.turn_off
+    target:
+      entity_id: climate.boiler   # (same as above)
+  - wait_for_trigger:
+      - trigger: state
+        entity_id: binary_sensor.living_room_window   # (same window as above)
+        to: "off"
+  - action: scene.turn_on
+    target:
+      entity_id: scene.before_window_opened   # (scene. followed by the name above)

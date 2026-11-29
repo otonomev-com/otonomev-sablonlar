@@ -1,0 +1,17 @@
+alias: Door left open
+description: Sends a notification to your phone if a door stays open for more than 10 minutes. (OtonomEv, O3)
+mode: queued
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.balcony_door   # (entity ID of your door or window sensor)
+    from: "off"
+    to: "on"
+    for:
+      minutes: 10   # (how many minutes open before notifying)
+conditions: []
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      message: "{{ trigger.to_state.name }} was left open."
