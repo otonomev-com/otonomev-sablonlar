@@ -2,7 +2,7 @@
 
 Open-source Home Assistant automation blueprints and YAML examples maintained by [OtonomEv](https://otonomev.com/en/), a Home Assistant site from Turkey. Every automation uses only built-in Home Assistant domains and helpers (no custom integrations required).
 
-> **License & Compatibility:** Released under the [MIT License](LICENSE). Minimum Home Assistant version: `2026.11.0`.
+> **License & Compatibility:** Released under the [MIT License](LICENSE) (copyright Hüseyin Doğan Akın). Minimum Home Assistant version: `2026.11.0`.
 
 | Directory | Contents |
 | --- | --- |
@@ -64,4 +64,4 @@ On every push, pull request, and weekly schedule via GitHub Actions (`.github/wo
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE) (copyright Hüseyin Doğan Akın).
