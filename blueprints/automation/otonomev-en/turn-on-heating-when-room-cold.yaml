@@ -1,0 +1,88 @@
+blueprint:
+  name: Turn on heating when the room gets cold
+  description: >-
+    When the room temperature sensor drops below the threshold you set, switches any turned-off radiator valve or
+    thermostat to heat mode and sets the target temperature. Leaves climate devices untouched if they are already on.
+    Guide and troubleshooting: https://otonomev.com/en/automations/turn-on-heating-when-room-cold/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/turn-on-heating-when-room-cold.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    sicaklik_sensoru:
+      name: Room temperature sensor
+      description: Sensor measuring the room temperature. A sensor placed away from the radiator and window gives a more accurate reading.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: temperature
+    isiticilar:
+      name: Radiator valve or thermostat
+      description: Heating devices to turn on. If the room has multiple radiator valves, select all of them.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: climate
+    acilma_sicakligi:
+      name: Turn-on temperature
+      description: Heating turns on when the room drops below this temperature.
+      default: 19
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: box
+    hedef_sicaklik:
+      name: Target temperature
+      description: Temperature set on the radiator valve or thermostat once heating turns on.
+      default: 21
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: box
+    sure:
+      name: Wait time
+      description: >-
+        Heating turns on once the temperature stays below the turn-on temperature for this many minutes, preventing
+        brief window openings from triggering it.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          step: 1
+          unit_of_measurement: minutes
+          mode: box
+
+mode: single
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input sicaklik_sensoru
+    below: !input acilma_sicakligi
+    for:
+      minutes: !input sure
+
+variables:
+  isiticilar: !input isiticilar
+  kapalilar: "{{ isiticilar | select('is_state', 'off') | list }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ kapalilar | count > 0 }}"
+
+actions:
+  - action: climate.set_temperature
+    target:
+      entity_id: "{{ kapalilar }}"
+    data:
+      temperature: !input hedef_sicaklik
+      hvac_mode: heat

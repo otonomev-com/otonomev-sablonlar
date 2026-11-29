@@ -1,0 +1,89 @@
+blueprint:
+  name: Send phone reminder before a calendar event
+  description: >-
+    Sends a notification to your phone ahead of every event on your selected calendar by the offset you choose. The
+    notification includes the event title and start time. Optionally reminds only for events containing a specific
+    keyword in their title and skips all-day events.
+    Guide and troubleshooting: https://otonomev.com/en/automations/calendar-event-phone-reminder/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/calendar-event-phone-reminder.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    takvim:
+      name: Calendar
+      description: >-
+        Calendar containing the events to remind about. Can be Home Assistant's Local Calendar or a connected calendar
+        integration (e.g., Google Calendar).
+      selector:
+        entity:
+          filter:
+            - domain: calendar
+    once:
+      name: How far in advance
+      description: How long before the event starts to send a reminder. Select Before and enter the duration.
+      default:
+        hours: 0
+        minutes: -30
+        seconds: 0
+      selector:
+        duration:
+          mode: offset
+    kelime:
+      name: Only events containing this keyword
+      description: >-
+        For example, enter "Doctor" to get reminders only for events with Doctor in the title. Leave empty to get
+        reminders for all events.
+      default: ""
+      selector:
+        text:
+    tum_gun:
+      name: Also remind for all-day events
+      description: >-
+        When disabled, no notification is sent for all-day events such as birthdays or holidays (which start at midnight).
+      default: false
+      selector:
+        boolean:
+    bildirim:
+      name: Notification target
+      description: >-
+        Notification entity of the Home Assistant Companion app on your phone (named after your phone).
+        You can select multiple phones.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+
+mode: queued
+max: 10
+max_exceeded: silent
+
+variables:
+  kelime: !input kelime
+  tum_gun: !input tum_gun
+
+triggers:
+  - trigger: calendar
+    event: start
+    entity_id: !input takvim
+    offset: !input once
+
+conditions:
+  - condition: template
+    value_template: "{{ tum_gun or not trigger.calendar_event.all_day }}"
+  - condition: template
+    value_template: >-
+      {{ kelime | trim == '' or kelime | trim in trigger.calendar_event.summary
+         or (kelime | trim | lower) in (trigger.calendar_event.summary | lower) }}
+
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      title: Upcoming event
+      message: >-
+        {%- set bas = as_datetime(trigger.calendar_event.start) -%}
+        {{ trigger.calendar_event.summary }}{{ ', at ' ~ as_local(bas).strftime('%H:%M') if not trigger.calendar_event.all_day else ' (all day)' }}

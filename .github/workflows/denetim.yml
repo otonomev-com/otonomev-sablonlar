@@ -75,6 +75,7 @@ jobs:
         run: |
           mkdir -p denetim/blueprints/automation
           cp -r blueprints/automation/otonomev denetim/blueprints/automation/
+          cp -r blueprints/automation/otonomev-en denetim/blueprints/automation/
           cp -r otomasyonlar denetim/otomasyonlar
       - name: check_config
         run: |

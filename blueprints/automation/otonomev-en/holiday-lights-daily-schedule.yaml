@@ -1,0 +1,61 @@
+blueprint:
+  name: Turn holiday lights on and off on a schedule
+  description: >-
+    Turns holiday tree, window, or balcony decorative lights on and off every day at the times you choose.
+    If the lights are plugged into a smart plug, select that smart plug. Disable the automation once you put the
+    decorations away.
+    Guide and troubleshooting: https://otonomev.com/en/automations/holiday-lights-daily-schedule/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/holiday-lights-daily-schedule.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    isiklar:
+      name: Decorative lights
+      description: >-
+        Lights to turn on and off. If your decorative lights are plugged into a smart plug, select the smart plug; Home
+        Assistant shows smart plugs as switches. You can select multiple entities.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - switch
+                - light
+    acilis:
+      name: Turn-on time
+      description: Lights turn on at this time every day.
+      default: "17:30:00"
+      selector:
+        time:
+    kapanis:
+      name: Turn-off time
+      description: Lights turn off at this time every day. Can also be past midnight (e.g., 01:00).
+      default: "23:30:00"
+      selector:
+        time:
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: time
+    at: !input acilis
+    id: ac
+  - trigger: time
+    at: !input kapanis
+    id: kapat
+
+actions:
+  - if:
+      - condition: trigger
+        id: ac
+    then:
+      - action: homeassistant.turn_on
+        target:
+          entity_id: !input isiklar
+    else:
+      - action: homeassistant.turn_off
+        target:
+          entity_id: !input isiklar

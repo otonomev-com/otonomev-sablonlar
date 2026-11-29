@@ -1,0 +1,47 @@
+blueprint:
+  name: Turn on lights at sunset
+  description: >-
+    Turns on the selected lights when the sun sets. Optionally turns them on slightly before or after sunset.
+    Home Assistant calculates sunset time automatically each day based on your home's location.
+    Guide and troubleshooting: https://otonomev.com/en/automations/turn-on-lights-at-sunset/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/turn-on-lights-at-sunset.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    isiklar:
+      name: Lights
+      description: Lights to turn on at sunset. You can also select smart switches, relays, or smart plugs.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - light
+                - switch
+    zaman_farki:
+      name: Sunset offset
+      description: >-
+        Should lights turn on right at sunset, or before or after? Select Before or After and enter the duration.
+        Leave at zero to turn on right at sunset.
+      default:
+        hours: 0
+        minutes: 0
+        seconds: 0
+      selector:
+        duration:
+          mode: offset
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: sun
+    event: sunset
+    offset: !input zaman_farki
+
+actions:
+  - action: homeassistant.turn_on
+    target:
+      entity_id: !input isiklar

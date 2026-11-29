@@ -1,0 +1,66 @@
+blueprint:
+  name: Notify when a door or window is left open
+  description: >-
+    Sends a notification to your phone if a selected door, window, or garage door stays open longer than the duration
+    you set. The notification names whichever sensor was left open. No notification is sent if it closes in time.
+    Guide and troubleshooting: https://otonomev.com/en/automations/notify-when-door-or-window-left-open/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/notify-when-door-or-window-left-open.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    sensorler:
+      name: Door and window sensors
+      description: >-
+        Sensors to monitor. Only door, window, garage door, and opening sensors are listed.
+        You can select multiple sensors; each sends a separate notification.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - door
+                - window
+                - garage_door
+                - opening
+    sure:
+      name: Duration
+      description: How many minutes it must stay open before sending a notification.
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 240
+          step: 1
+          unit_of_measurement: minutes
+          mode: box
+    bildirim:
+      name: Notification target
+      description: >-
+        Notification entity of the Home Assistant Companion app on your phone (named after your phone).
+        You can select multiple phones.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+
+mode: queued
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input sensorler
+    from: "off"
+    to: "on"
+    for:
+      minutes: !input sure
+
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      message: "{{ trigger.to_state.name }} was left open."

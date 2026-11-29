@@ -1,0 +1,103 @@
+blueprint:
+  name: Start music when entering the bathroom and stop when leaving
+  description: >-
+    Plays your chosen audio (e.g., a radio station) on the selected speaker when the presence sensor detects someone in
+    the room. Stops playback once the room stays empty for your chosen duration. If you step back in before the timer
+    expires, playback continues without interruption. Can be used in any room, not just the bathroom.
+    Guide and troubleshooting: https://otonomev.com/en/automations/play-music-when-entering-bathroom/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/play-music-when-entering-bathroom.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    varlik_sensoru:
+      name: Presence sensor
+      description: >-
+        Sensor detecting whether someone is in the room. Only occupancy, presence, and motion sensors are listed.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - occupancy
+                - presence
+                - motion
+    hoparlor:
+      name: Speaker
+      description: Speaker where audio will play. Devices exposed as media players in Home Assistant are listed.
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+    muzik:
+      name: Audio to play
+      description: Radio station or audio file. Click Pick media and select an item from the media browser.
+      selector:
+        media:
+          accept:
+            - audio/*
+    ses_seviyesi:
+      name: Volume level
+      description: >-
+        Sets the speaker volume to this percentage before starting playback. Enter 0 to leave volume unchanged.
+        If the speaker's volume cannot be controlled from Home Assistant, this step is skipped and playback still starts.
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+          mode: slider
+    durdurma_suresi:
+      name: Stop delay
+      description: >-
+        How many minutes the room must stay empty before stopping playback. Increase this duration if using a motion
+        sensor (e.g., 5 minutes), since a motion sensor cannot see someone standing still.
+      default: 1
+      selector:
+        number:
+          min: 0
+          max: 30
+          step: 0.5
+          unit_of_measurement: minutes
+          mode: box
+
+mode: single
+max_exceeded: silent
+
+variables:
+  ses_seviyesi: !input ses_seviyesi
+
+triggers:
+  - trigger: state
+    entity_id: !input varlik_sensoru
+    from: "off"
+    to: "on"
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ ses_seviyesi | float(0) > 0 }}"
+    then:
+      - action: media_player.volume_set
+        target:
+          entity_id: !input hoparlor
+        data:
+          volume_level: "{{ (ses_seviyesi | float(0) / 100) | round(2) }}"
+        continue_on_error: true
+  - action: media_player.play_media
+    target:
+      entity_id: !input hoparlor
+    data:
+      media: !input muzik
+  - wait_for_trigger:
+      - trigger: state
+        entity_id: !input varlik_sensoru
+        to: "off"
+        for:
+          minutes: !input durdurma_suresi
+  - action: media_player.media_stop
+    target:
+      entity_id: !input hoparlor

@@ -1,0 +1,96 @@
+blueprint:
+  name: Turn off AC or heating when a window is opened
+  description: >-
+    Turns off any active air conditioner, thermostat, or radiator valve when one of the selected windows stays open
+    longer than the set duration. Optionally restores all of them to their previous mode and temperature once all
+    windows are closed.
+    Guide and troubleshooting: https://otonomev.com/en/automations/turn-off-heating-when-window-opens/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/turn-off-heating-when-window-opens.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    pencereler:
+      name: Window or door sensors
+      description: Windows or balcony doors that should turn off heating when opened. If the room has multiple windows, select all of them.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - window
+                - door
+                - opening
+    iklimlendirme:
+      name: Air conditioner, thermostat, or radiator valve
+      description: Climate devices to turn off when a window stays open. Only devices that are currently on will be turned off.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: climate
+    sure:
+      name: Wait time
+      description: >-
+        How many minutes the window must stay open before turning climate devices off, so briefly opening and closing a
+        window does not shut off heating unnecessarily.
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 60
+          step: 1
+          unit_of_measurement: minutes
+          mode: box
+    geri_ac:
+      name: Restore when window closes
+      description: >-
+        When enabled, turned-off devices return to their previous mode and temperature once all windows are closed. When
+        disabled, devices stay off until you turn them back on manually.
+      default: true
+      selector:
+        boolean: {}
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input pencereler
+    to: "on"
+    for:
+      minutes: !input sure
+
+variables:
+  pencereler: !input pencereler
+  iklimlendirme: !input iklimlendirme
+  geri_ac: !input geri_ac
+  acik_olanlar: "{{ iklimlendirme | reject('is_state', ['off', 'unavailable', 'unknown']) | list }}"
+  sahne_kimligi: "otonomev_pencere_{{ this.entity_id.split('.')[1] }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ acik_olanlar | count > 0 }}"
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ geri_ac }}"
+    then:
+      - action: scene.create
+        data:
+          scene_id: "{{ sahne_kimligi }}"
+          snapshot_entities: "{{ acik_olanlar }}"
+  - action: climate.turn_off
+    target:
+      entity_id: "{{ acik_olanlar }}"
+  - if:
+      - condition: template
+        value_template: "{{ geri_ac }}"
+    then:
+      - wait_template: "{{ pencereler | select('is_state', 'on') | list | count == 0 }}"
+      - action: scene.turn_on
+        target:
+          entity_id: "scene.{{ sahne_kimligi }}"

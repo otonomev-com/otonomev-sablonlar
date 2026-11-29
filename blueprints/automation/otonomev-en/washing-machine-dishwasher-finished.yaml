@@ -1,0 +1,96 @@
+blueprint:
+  name: Notify when washing machine or dishwasher finishes
+  description: >-
+    Monitors the power draw of the energy-monitoring smart plug the appliance is plugged into. Sends a notification to
+    your phone once the appliance starts running and then finishes. Works with washing machines, dishwashers, and dryers.
+    Guide and troubleshooting: https://otonomev.com/en/automations/washing-machine-dishwasher-finished/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/washing-machine-dishwasher-finished.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    guc_sensoru:
+      name: Power sensor
+      description: Power sensor of the smart plug the appliance is plugged into. Only power sensors are listed.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: power
+    calisma_esigi:
+      name: Running threshold
+      description: The appliance is considered running once power stays above this value for one minute.
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 1000
+          step: 1
+          unit_of_measurement: W
+          mode: box
+    bitis_esigi:
+      name: Finish threshold
+      description: >-
+        The appliance is considered stopped when power drops below this value. Set this slightly higher than the
+        standby power the appliance draws when idle.
+      default: 5
+      selector:
+        number:
+          min: 0.5
+          max: 1000
+          step: 0.5
+          unit_of_measurement: W
+          mode: box
+    bekleme_suresi:
+      name: Wait time
+      description: >-
+        The cycle is considered finished once power stays below the finish threshold for this many minutes. Increase
+        this duration if your appliance pauses for a long time between cycle stages.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 120
+          step: 1
+          unit_of_measurement: minutes
+          mode: box
+    bildirim:
+      name: Notification target
+      description: >-
+        Notification entity of the Home Assistant Companion app on your phone (named after your phone).
+        You can select multiple phones.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    mesaj:
+      name: Message
+      description: Text shown in the notification (replace the default text with your own message, e.g., "Washing machine finished.").
+      default: The washing machine is done.
+      selector:
+        text:
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input guc_sensoru
+    above: !input calisma_esigi
+    for:
+      minutes: 1
+
+actions:
+  - wait_for_trigger:
+      - trigger: numeric_state
+        entity_id: !input guc_sensoru
+        below: !input bitis_esigi
+        for:
+          minutes: !input bekleme_suresi
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      message: !input mesaj

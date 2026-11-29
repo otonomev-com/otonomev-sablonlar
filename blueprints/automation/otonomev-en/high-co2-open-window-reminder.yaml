@@ -1,0 +1,102 @@
+blueprint:
+  name: Remind to open the window when carbon dioxide rises
+  description: >-
+    Sends an "open the window" notification to your phone when indoor carbon dioxide stays above your chosen threshold
+    for a few minutes, and lets you know when you can close the window once the level drops back below the threshold.
+    Germany's Committee on Indoor Guide Values (AIR, under the Federal Environment Agency UBA) recommends increasing
+    ventilation between 1000 and 2000 ppm.
+    Guide and troubleshooting: https://otonomev.com/en/automations/high-co2-open-window-reminder/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/high-co2-open-window-reminder.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    sensorler:
+      name: Carbon dioxide sensors
+      description: >-
+        Carbon dioxide (CO₂) sensors of the rooms to monitor. Only carbon dioxide sensors are listed. You can select
+        multiple sensors.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: sensor
+              device_class: carbon_dioxide
+    esik:
+      name: Carbon dioxide threshold
+      description: Sends a notification when carbon dioxide stays above this value.
+      default: 1000
+      selector:
+        number:
+          min: 600
+          max: 3000
+          step: 50
+          unit_of_measurement: ppm
+          mode: box
+    sure:
+      name: Wait time
+      description: Sends a notification once the reading stays above the threshold for this duration, ignoring brief spikes.
+      default:
+        hours: 0
+        minutes: 5
+        seconds: 0
+      selector:
+        duration: {}
+    bildirim:
+      name: Notification target
+      description: >-
+        Notification entity of the Home Assistant Companion app on your phone (named after your phone). You can select
+        multiple phones.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    kapat_bildirimi:
+      name: Remind to close the window when the level drops
+      description: >-
+        Sends a follow-up notification once carbon dioxide drops below the threshold. Not sent if it does not drop
+        within three hours.
+      default: true
+      selector:
+        boolean: {}
+
+mode: parallel
+max: 10
+
+variables:
+  esik: !input esik
+  kapat_bildirimi: !input kapat_bildirimi
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input sensorler
+    above: !input esik
+    for: !input sure
+
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      title: Open a window
+      message: >-
+        {{ trigger.to_state.name }} is now at {{ trigger.to_state.state | float(0) | round(0) | int }} ppm. Time to air out the
+        room for a few minutes.
+  - if:
+      - condition: template
+        value_template: "{{ kapat_bildirimi }}"
+    then:
+      - wait_template: "{{ states(trigger.entity_id) | float(esik) < esik }}"
+        timeout:
+          hours: 3
+        continue_on_timeout: false
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          title: You can close the window
+          message: >-
+            {{ state_attr(trigger.entity_id, 'friendly_name') or trigger.to_state.name }} is now at
+            {{ states(trigger.entity_id) | float(0) | round(0) | int }} ppm.

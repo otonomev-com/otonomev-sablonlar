@@ -1,0 +1,151 @@
+blueprint:
+  name: Simulate presence with lights while on vacation
+  description: >-
+    While vacation mode is enabled, turns on evening lights (e.g., living room) at sunset. At bedtime, turns them off
+    and turns on night lights (e.g., bedroom), then turns those off at the shutoff time. Each step waits for a random
+    delay up to the duration you choose so lights do not switch at the exact same minute every evening. Vacation mode
+    is a Toggle helper: turn it on when leaving for vacation and turn it off when you return. This automation is not a
+    security system.
+    Guide and troubleshooting: https://otonomev.com/en/automations/vacation-mode-presence-lights/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/vacation-mode-presence-lights.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    tatil_modu:
+      name: Vacation mode
+      description: Toggle helper you turn on while away on vacation. When off, the automation does nothing.
+      selector:
+        entity:
+          filter:
+            - domain: input_boolean
+    aksam_isiklari:
+      name: Evening lights
+      description: >-
+        Lights that turn on at sunset and turn off at bedtime (e.g., living room). You can also select smart switches,
+        relays, or smart plugs.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - light
+                - switch
+    zaman_farki:
+      name: Sunset offset
+      description: >-
+        Should evening lights turn on right at sunset, or before or after? Select Before or After and enter the
+        duration. Leave at zero to turn on right at sunset.
+      default:
+        hours: 0
+        minutes: 0
+        seconds: 0
+      selector:
+        duration:
+          mode: offset
+    gece_isiklari:
+      name: Night lights
+      description: >-
+        Lights that turn on at bedtime and turn off at the shutoff time (e.g., bedroom). Leave empty if not needed; in
+        that case, only evening lights turn off at bedtime.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - light
+                - switch
+    yatma_saati:
+      name: Bedtime
+      description: Evening lights turn off and night lights turn on at this time.
+      default: "23:00:00"
+      selector:
+        time:
+    kapanis_saati:
+      name: Shutoff time
+      description: >-
+        Night lights turn off at this time. Should be after bedtime; can also be past midnight (e.g., 00:30).
+      default: "23:45:00"
+      selector:
+        time:
+    rastgele:
+      name: Random delay
+      description: >-
+        Each step is delayed randomly between 0 and this many minutes. Enter 0 to switch lights at the exact scheduled
+        time. Keep this shorter than the gap between bedtime and shutoff time.
+      default: 15
+      selector:
+        number:
+          min: 0
+          max: 60
+          step: 1
+          unit_of_measurement: minutes
+          mode: box
+
+mode: queued
+max: 10
+max_exceeded: silent
+
+variables:
+  tatil_modu: !input tatil_modu
+  gece_isiklari: !input gece_isiklari
+  rastgele: !input rastgele
+
+triggers:
+  - trigger: sun
+    event: sunset
+    offset: !input zaman_farki
+    id: aksam
+  - trigger: time
+    at: !input yatma_saati
+    id: yatma
+  - trigger: time
+    at: !input kapanis_saati
+    id: kapanis
+
+conditions:
+  - condition: state
+    entity_id: !input tatil_modu
+    state: "on"
+
+actions:
+  - delay:
+      seconds: "{{ range(0, (rastgele | int(0)) * 60 + 1) | random }}"
+  # Stop if vacation mode was turned off during the random delay (someone returned home).
+  - condition: template
+    value_template: "{{ is_state(tatil_modu, 'on') }}"
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: aksam
+        sequence:
+          - action: homeassistant.turn_on
+            target:
+              entity_id: !input aksam_isiklari
+      - conditions:
+          - condition: trigger
+            id: yatma
+        sequence:
+          - action: homeassistant.turn_off
+            target:
+              entity_id: !input aksam_isiklari
+          - if:
+              - condition: template
+                value_template: "{{ gece_isiklari | count > 0 }}"
+            then:
+              - action: homeassistant.turn_on
+                target:
+                  entity_id: !input gece_isiklari
+      - conditions:
+          - condition: trigger
+            id: kapanis
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ gece_isiklari | count > 0 }}"
+            then:
+              - action: homeassistant.turn_off
+                target:
+                  entity_id: !input gece_isiklari

@@ -1,0 +1,116 @@
+blueprint:
+  name: "Night mode: turn off lights and report open doors and windows with one tap"
+  description: >-
+    When you press the night mode button, turns off all lights in the home (or only the ones you select) and sends a
+    notification listing any doors and windows that are still open—or confirms that all of them are closed.
+    Guide and troubleshooting: https://otonomev.com/en/automations/night-mode-lights-and-open-sensors/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/night-mode-lights-and-open-sensors.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    dugme:
+      name: Night mode button
+      description: >-
+        Button that activates night mode when pressed: a Button helper created under Settings → Devices & services →
+        Helpers.
+      selector:
+        entity:
+          filter:
+            - domain: input_button
+    butun_isiklar:
+      name: Turn off all lights
+      description: When enabled, all lights in the home turn off. When disabled, only the entities selected below turn off.
+      default: true
+      selector:
+        boolean: {}
+    kapanacaklar:
+      name: Additional entities to turn off
+      description: >-
+        Optional. Smart plugs, relays, TVs, or individual lights. Do not select the plug powering your refrigerator,
+        router, or Home Assistant system.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - switch
+                - light
+                - fan
+                - media_player
+    sensorler:
+      name: Door and window sensors
+      description: >-
+        Optional. Sensors to check for open state. If left empty, checks all door, window, garage door, and opening
+        sensors in the home.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - door
+                - window
+                - garage_door
+                - opening
+    bildirim:
+      name: Notification target
+      description: Notification entity of the Home Assistant Companion app on your phone. You can select multiple phones.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input dugme
+    not_from: unavailable
+    not_to:
+      - unavailable
+      - unknown
+
+variables:
+  butun_isiklar: !input butun_isiklar
+  kapanacaklar: !input kapanacaklar
+  sensorler: !input sensorler
+  acik_kalanlar: >-
+    {% if sensorler | count > 0 %}
+      {% set bakilacaklar = expand(sensorler) %}
+    {% else %}
+      {% set bakilacaklar = states.binary_sensor
+        | selectattr('attributes.device_class', 'defined')
+        | selectattr('attributes.device_class', 'in', ['door', 'window', 'garage_door', 'opening'])
+        | list %}
+    {% endif %}
+    {{ bakilacaklar | selectattr('state', 'eq', 'on') | map(attribute='name') | list }}
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ butun_isiklar }}"
+    then:
+      - action: light.turn_off
+        target:
+          entity_id: all
+  - if:
+      - condition: template
+        value_template: "{{ kapanacaklar | count > 0 }}"
+    then:
+      - action: homeassistant.turn_off
+        target:
+          entity_id: !input kapanacaklar
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      title: Night mode
+      message: >-
+        {% if acik_kalanlar | count > 0 %}Lights are off. Still open: {{ acik_kalanlar | join(', ') }}.{% else %}Lights
+        are off. All doors and windows are closed.{% endif %}

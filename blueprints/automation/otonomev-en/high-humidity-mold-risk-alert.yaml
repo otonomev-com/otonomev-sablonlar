@@ -1,0 +1,81 @@
+blueprint:
+  name: Warn about mold risk when humidity stays high too long
+  description: >-
+    Sends a notification to your phone if humidity in any of the selected rooms stays above your threshold for the
+    duration you set, reminding you to ventilate or dehumidify the room. The US Environmental Protection Agency (EPA)
+    recommends keeping indoor relative humidity below 60%—ideally between 30% and 50%—to help prevent mold growth. A
+    notification is sent once per high-humidity period.
+    Guide and troubleshooting: https://otonomev.com/en/automations/high-humidity-mold-risk-alert/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/high-humidity-mold-risk-alert.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    sensorler:
+      name: Humidity sensors
+      description: Humidity sensors of the rooms to monitor. Only humidity sensors are listed. You can select multiple sensors.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: sensor
+              device_class: humidity
+    esik:
+      name: Humidity threshold
+      description: The timer starts counting once humidity rises above this value.
+      default: 60
+      selector:
+        number:
+          min: 40
+          max: 90
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    sure:
+      name: Wait time
+      description: >-
+        Sends a notification if humidity stays above the threshold for this duration. Choose a few hours so brief
+        spikes after showering or cooking do not trigger an alert.
+      default:
+        hours: 3
+        minutes: 0
+        seconds: 0
+      selector:
+        duration: {}
+    bildirim:
+      name: Notification target
+      description: >-
+        Notification entity of the Home Assistant Companion app on your phone (named after your phone). You can select
+        multiple phones.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+
+mode: queued
+max: 10
+
+variables:
+  esik: !input esik
+  sure: !input sure
+  sure_metin: >-
+    {% set s = sure.hours | default(0) | int %}{% set d = sure.minutes | default(0) | int %}
+    {{ (((s ~ ' h') if s else '') ~ (' ' if s and d else '') ~ ((d ~ ' min') if d else '')) or 'A while' }}
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input sensorler
+    above: !input esik
+    for: !input sure
+
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      title: Humidity has been high for a long time
+      message: >-
+        {{ trigger.to_state.name }} has stayed above {{ esik | int }}% for {{ sure_metin }}; it is now
+        {{ trigger.to_state.state | float(0) | round(0) | int }}%. Time to air out the room or lower the humidity.

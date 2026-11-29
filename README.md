@@ -1,11 +1,14 @@
 # OtonomEv şablonları
 
+**English:** [README.en.md](README.en.md) · English blueprints: `blueprints/automation/otonomev-en/`
+
 [OtonomEv](https://otonomev.com/otomasyonlar/)'deki otomasyonların Home Assistant dosyaları. Her otomasyon
 sitede kendi sayfasında anlatılır; oradaki "Home Assistant'ıma aktar" düğmesi buradaki şablonu açar.
 
 | Klasör | İçinde ne var? |
 | --- | --- |
 | `blueprints/automation/otonomev/` | Şablonlar (blueprint). Home Assistant'a içe aktarılır; sen yalnızca cihazlarını seçersin. |
+| `blueprints/automation/otonomev-en/` | Aynı şablonların İngilizcesi (aynı mantık, İngilizce adlar ve bildirim metinleri). |
 | `otomasyonlar/` | Aynı otomasyonların düz YAML hâli. Kendi varlık kimliklerini yazıp otomasyon düzenleyicisine yapıştırırsın. |
 | `denetim/`, `.github/workflows/` | Otomatik denetim (aşağıda). Home Assistant'ına kurman gerekmez. |
 

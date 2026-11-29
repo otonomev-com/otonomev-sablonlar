@@ -1,0 +1,96 @@
+blueprint:
+  name: Turn off everything when the last person leaves home
+  description: >-
+    Turns off all lights and your selected plugs/devices once the last person leaves home (based on the location of the
+    Home Assistant Companion app on their phones), and optionally notifies your phones. Nothing turns off as long as
+    someone remains home.
+    Guide and troubleshooting: https://otonomev.com/en/automations/turn-off-everything-when-away/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/turn-off-everything-when-away.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    butun_isiklar:
+      name: Turn off all lights
+      description: When enabled, all lights in the home turn off. When disabled, only the entities selected below turn off.
+      default: true
+      selector:
+        boolean: {}
+    kapanacaklar:
+      name: Additional entities to turn off
+      description: >-
+        Smart plugs, relays, TVs, or individual lights. Do not select the plug powering your refrigerator, router, or
+        Home Assistant system.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - switch
+                - light
+                - fan
+                - media_player
+    sure:
+      name: Wait time
+      description: >-
+        How many minutes to wait after the last person leaves, preventing false triggers during quick errands or brief
+        phone GPS drift.
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 60
+          step: 1
+          unit_of_measurement: minutes
+          mode: box
+    bildirim:
+      name: Notification target
+      description: >-
+        Optional. Notification entity of the Home Assistant Companion app on your phone; leave empty for no notification.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+
+mode: single
+
+triggers:
+  - trigger: state
+    entity_id: zone.home
+    to: "0"
+    for:
+      minutes: !input sure
+
+variables:
+  butun_isiklar: !input butun_isiklar
+  kapanacaklar: !input kapanacaklar
+  bildirim: !input bildirim
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ butun_isiklar }}"
+    then:
+      - action: light.turn_off
+        target:
+          entity_id: all
+  - if:
+      - condition: template
+        value_template: "{{ kapanacaklar | count > 0 }}"
+    then:
+      - action: homeassistant.turn_off
+        target:
+          entity_id: !input kapanacaklar
+  - if:
+      - condition: template
+        value_template: "{{ bildirim | count > 0 }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          message: Nobody is home; the lights and the devices you selected were turned off.

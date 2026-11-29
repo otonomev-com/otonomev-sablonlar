@@ -1,0 +1,140 @@
+blueprint:
+  name: Notify if there is no motion for a long time at a relative's home
+  description: >-
+    Sends a notification to your phone if none of the motion sensors in the home of a relative living alone detects
+    movement for the duration you set. Alerts only within your chosen time window, and can optionally send a follow-up
+    notification once motion is detected again. Not a medical or emergency system: it does not detect falls or illness,
+    only lack of motion. Set up with your relative's knowledge and consent.
+    Guide and troubleshooting: https://otonomev.com/en/automations/no-motion-alert-relative-home/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/no-motion-alert-relative-home.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    sensorler:
+      name: Motion sensors
+      description: >-
+        Motion and presence sensors in your relative's home. Select sensors across all rooms used during the day;
+        selecting only one room will cause false alerts when they are sitting in another room.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - motion
+                - occupancy
+                - presence
+    sure:
+      name: Inactivity duration
+      description: Sends a notification if none of the sensors detects motion for this duration.
+      default:
+        hours: 3
+        minutes: 0
+        seconds: 0
+      selector:
+        duration: {}
+    baslangic:
+      name: Check window start
+      description: >-
+        No notifications are sent before this time. To avoid alerts while your relative is asleep, choose a time around
+        their usual wake-up time plus the inactivity duration (e.g., 11:00 if they wake at 08:00 and the duration is 3
+        hours). Also sends a notification at this time if there has been no motion all morning.
+      default: "11:00:00"
+      selector:
+        time: {}
+    bitis:
+      name: Check window end
+      description: No notifications are sent after this time (e.g., bedtime).
+      default: "21:00:00"
+      selector:
+        time: {}
+    bildirim:
+      name: Notification target
+      description: >-
+        Notification entity of the Home Assistant Companion app on your phone (named after your phone). You can select
+        multiple phones.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    geri_bildirim:
+      name: Also notify when motion is detected again
+      description: Sends a follow-up notification once any of the sensors detects motion after an inactivity alert.
+      default: true
+      selector:
+        boolean: {}
+
+mode: single
+max_exceeded: silent
+
+variables:
+  sensorler: !input sensorler
+  sure: !input sure
+  geri_bildirim: !input geri_bildirim
+  sure_sn: >-
+    {{ (sure.hours | default(0) | int) * 3600 + (sure.minutes | default(0) | int) * 60
+       + (sure.seconds | default(0) | int) }}
+  sure_metin: >-
+    {% set s = sure.hours | default(0) | int %}{% set d = sure.minutes | default(0) | int %}
+    {{ (((s ~ ' h') if s else '') ~ (' ' if s and d else '') ~ ((d ~ ' min') if d else '')) or 'A while' }}
+
+triggers:
+  # When the last active sensor stays clear for this duration
+  - trigger: state
+    entity_id: !input sensorler
+    to: "off"
+    for: !input sure
+  # When a sensor stays unavailable for this duration (dead battery, lost connection)
+  - trigger: state
+    entity_id: !input sensorler
+    to: unavailable
+    for: !input sure
+  # At check window start: if there was no motion overnight and all morning
+  - trigger: time
+    at: !input baslangic
+
+conditions:
+  - condition: time
+    after: !input baslangic
+    before: !input bitis
+  # No sensor currently detects motion and none changed within the inactivity duration
+  - condition: template
+    value_template: >-
+      {% set liste = expand(sensorler) %}
+      {% set sinir = now() - timedelta(seconds=sure_sn | int) %}
+      {{ liste | count > 0
+         and liste | selectattr('state', 'eq', 'on') | list | count == 0
+         and liste | selectattr('last_changed', 'gt', sinir) | list | count == 0 }}
+
+actions:
+  - variables:
+      kapali: >-
+        {{ expand(sensorler) | selectattr('state', 'in', ['unavailable', 'unknown']) | map(attribute='name') | list }}
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      title: No motion for a long time
+      message: >-
+        The selected sensors have seen no motion for {{ sure_metin }} (as of {{ now().strftime('%H:%M') }}).{{
+        (' Offline sensor: ' ~ (kapali | join(', ')) ~ '.') if kapali | count > 0 else '' }}
+  - if:
+      - condition: template
+        value_template: "{{ geri_bildirim }}"
+    then:
+      - wait_for_trigger:
+          - trigger: state
+            entity_id: !input sensorler
+            to: "on"
+        timeout:
+          hours: 12
+        continue_on_timeout: false
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          title: Motion seen again
+          message: "{{ wait.trigger.to_state.name }} saw motion (at {{ now().strftime('%H:%M') }})."

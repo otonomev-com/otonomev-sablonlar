@@ -283,4 +283,267 @@ automation sablonlar:
         bildirim:
           - notify.telefon
 
+
+  # --- English blueprints (otonomev-en) ---
+  - id: denetim_en_notify_or_turn_off_left_on_device
+    alias: "Audit EN: Açık kalan ışık ya da cihaz"
+    use_blueprint:
+      path: otonomev-en/notify-or-turn-off-left-on-device.yaml
+      input:
+        cihazlar:
+          - light.cocuk_odasi
+        ne_yapsin: ikisi
+        bildirim:
+          - notify.telefon
+
+  - id: denetim_en_notify_when_door_or_window_left_open
+    alias: "Audit EN: Açık kalan kapı ya da pencere"
+    use_blueprint:
+      path: otonomev-en/notify-when-door-or-window-left-open.yaml
+      input:
+        sensorler:
+          - binary_sensor.balkon_kapisi
+        bildirim:
+          - notify.telefon
+
+  - id: denetim_en_bathroom_exhaust_fan_humidity
+    alias: "Audit EN: Banyoda nem yükselince fan"
+    use_blueprint:
+      path: otonomev-en/bathroom-exhaust-fan-humidity.yaml
+      input:
+        nem_sensoru: sensor.banyo_nem
+        fan: fan.banyo_fani
+
+  - id: denetim_en_play_music_when_entering_bathroom
+    alias: "Audit EN: Banyoya girince müzik"
+    use_blueprint:
+      path: otonomev-en/play-music-when-entering-bathroom.yaml
+      input:
+        varlik_sensoru: binary_sensor.banyo_varlik
+        hoparlor: media_player.banyo_hoparloru
+        muzik:
+          media_content_id: media-source://radio_browser/istasyon-kimligi
+          media_content_type: audio/mpeg
+
+  - id: denetim_en_washing_machine_dishwasher_finished
+    alias: "Audit EN: Çamaşır ya da bulaşık bitti"
+    use_blueprint:
+      path: otonomev-en/washing-machine-dishwasher-finished.yaml
+      input:
+        guc_sensoru: sensor.camasir_makinesi_prizi_guc
+        bildirim:
+          - notify.telefon
+
+  - id: denetim_en_run_robot_vacuum_when_nobody_home
+    alias: "Audit EN: Evde kimse yokken robot süpürge"
+    use_blueprint:
+      path: otonomev-en/run-robot-vacuum-when-nobody-home.yaml
+      input:
+        supurge:
+          - vacuum.robot_supurge
+        bildirim:
+          - notify.telefon
+
+  - id: denetim_en_turn_off_everything_when_away
+    alias: "Audit EN: Evden çıkınca kapat"
+    use_blueprint:
+      path: otonomev-en/turn-off-everything-when-away.yaml
+      input:
+        kapanacaklar:
+          - switch.tv_unitesi
+        bildirim:
+          - notify.telefon
+
+  - id: denetim_en_prepare_lights_heating_on_arrival
+    alias: "Audit EN: Eve gelirken hazırla"
+    use_blueprint:
+      path: otonomev-en/prepare-lights-heating-on-arrival.yaml
+      input:
+        isiklar:
+          - light.antre
+          - light.salon
+        termostatlar:
+          - climate.kombi
+
+  - id: denetim_en_night_mode_lights_and_open_sensors
+    alias: "Audit EN: Gece modu"
+    use_blueprint:
+      path: otonomev-en/night-mode-lights-and-open-sensors.yaml
+      input:
+        dugme: input_button.gece_modu
+        kapanacaklar:
+          - switch.tv_unitesi
+        bildirim:
+          - notify.telefon
+
+  - id: denetim_en_turn_on_lights_at_sunset
+    alias: "Audit EN: Gün batımında ışık"
+    use_blueprint:
+      path: otonomev-en/turn-on-lights-at-sunset.yaml
+      input:
+        isiklar:
+          - light.salon
+          - light.balkon
+        zaman_farki:
+          hours: 0
+          minutes: -30
+          seconds: 0
+
+  - id: denetim_en_motion_activated_light
+    alias: "Audit EN: Hareketle ışık"
+    use_blueprint:
+      path: otonomev-en/motion-activated-light.yaml
+      input:
+        hareket_sensoru: binary_sensor.koridor_hareket
+        isik:
+          - light.koridor
+
+  - id: denetim_en_heating_schedule_comfort_setback
+    alias: "Audit EN: Isıtma programı"
+    use_blueprint:
+      path: otonomev-en/heating-schedule-comfort-setback.yaml
+      input:
+        program: schedule.isitma_programi
+        termostatlar:
+          - climate.kombi
+
+  - id: denetim_en_turn_on_heating_when_room_cold
+    alias: "Audit EN: Oda soğuyunca ısıtma"
+    use_blueprint:
+      path: otonomev-en/turn-on-heating-when-room-cold.yaml
+      input:
+        sicaklik_sensoru: sensor.yatak_odasi_sicakligi
+        isiticilar:
+          - climate.yatak_odasi_vana
+
+  - id: denetim_en_low_battery_devices_report
+    alias: "Audit EN: Pili azalan cihazlar"
+    use_blueprint:
+      path: otonomev-en/low-battery-devices-report.yaml
+      input:
+        bildirim:
+          - notify.telefon
+        haric:
+          - sensor.kumanda_pil
+
+  - id: denetim_en_gradual_wake_up_light
+    alias: "Audit EN: Sabah uyanma ışığı"
+    use_blueprint:
+      path: otonomev-en/gradual-wake-up-light.yaml
+      input:
+        isiklar:
+          - light.yatak_odasi
+
+  - id: denetim_en_water_leak_alert_and_valve_shutoff
+    alias: "Audit EN: Su kaçağı uyarısı"
+    use_blueprint:
+      path: otonomev-en/water-leak-alert-and-valve-shutoff.yaml
+      input:
+        sensorler:
+          - binary_sensor.banyo_su_kacagi
+        bildirim:
+          - notify.telefon
+        vanalar:
+          - valve.ana_su_vanasi
+
+  - id: denetim_en_holiday_lights_daily_schedule
+    alias: "Audit EN: Yılbaşı ışıkları"
+    use_blueprint:
+      path: otonomev-en/holiday-lights-daily-schedule.yaml
+      input:
+        isiklar:
+          - switch.sus_isiklari
+
+  - id: denetim_en_turn_off_heating_when_window_opens
+    alias: "Audit EN: Pencere açılınca ısıtmayı kapat"
+    use_blueprint:
+      path: otonomev-en/turn-off-heating-when-window-opens.yaml
+      input:
+        pencereler:
+          - binary_sensor.salon_penceresi
+        iklimlendirme:
+          - climate.kombi
+
+  - id: denetim_en_vacation_mode_presence_lights
+    alias: "Audit EN: Tatil modu ışıkları"
+    use_blueprint:
+      path: otonomev-en/vacation-mode-presence-lights.yaml
+      input:
+        tatil_modu: input_boolean.tatil_modu
+        aksam_isiklari:
+          - light.salon
+        gece_isiklari:
+          - light.yatak_odasi
+
+  - id: denetim_en_calendar_event_phone_reminder
+    alias: "Audit EN: Takvim hatırlatması"
+    use_blueprint:
+      path: otonomev-en/calendar-event-phone-reminder.yaml
+      input:
+        takvim: calendar.ev
+        bildirim:
+          - notify.telefon
+
+  - id: denetim_en_door_opened_away_siren_and_alert
+    alias: "Audit EN: Evde kimse yokken kapı açıldı"
+    use_blueprint:
+      path: otonomev-en/door-opened-away-siren-and-alert.yaml
+      input:
+        sensorler:
+          - binary_sensor.antre_kapisi
+        bildirim:
+          - notify.telefon
+        siren:
+          - siren.siren
+
+  - id: denetim_en_curtains_morning_open_sunset_close
+    alias: "Audit EN: Perde sabah açık, akşam kapalı"
+    use_blueprint:
+      path: otonomev-en/curtains-morning-open-sunset-close.yaml
+      input:
+        perdeler:
+          - cover.salon_perdesi
+
+  - id: denetim_en_no_motion_alert_relative_home
+    alias: "Audit EN: Yakınının evinde uzun süre hareket yok"
+    use_blueprint:
+      path: otonomev-en/no-motion-alert-relative-home.yaml
+      input:
+        sensorler:
+          - binary_sensor.salon_hareket_sensoru
+          - binary_sensor.mutfak_hareket_sensoru
+        bildirim:
+          - notify.telefon
+
+  - id: denetim_en_high_humidity_mold_risk_alert
+    alias: "Audit EN: Nem uzun süre yüksek"
+    use_blueprint:
+      path: otonomev-en/high-humidity-mold-risk-alert.yaml
+      input:
+        sensorler:
+          - sensor.yatak_odasi_nemi
+        bildirim:
+          - notify.telefon
+
+  - id: denetim_en_high_co2_open_window_reminder
+    alias: "Audit EN: Karbondioksit yüksek, pencereyi aç"
+    use_blueprint:
+      path: otonomev-en/high-co2-open-window-reminder.yaml
+      input:
+        sensorler:
+          - sensor.yatak_odasi_karbondioksit
+        bildirim:
+          - notify.telefon
+
+  - id: denetim_en_robot_vacuum_finished_or_stuck_alert
+    alias: "Audit EN: Robot süpürge bitti ya da takıldı"
+    use_blueprint:
+      path: otonomev-en/robot-vacuum-finished-or-stuck-alert.yaml
+      input:
+        supurge:
+          - vacuum.robot_supurge
+        bildirim:
+          - notify.telefon
+
+
 automation duz: !include_dir_list otomasyonlar

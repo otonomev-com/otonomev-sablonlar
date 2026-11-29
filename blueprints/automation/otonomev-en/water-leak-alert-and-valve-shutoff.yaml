@@ -1,0 +1,67 @@
+blueprint:
+  name: Notify when a water leak is detected
+  description: >-
+    Immediately sends a notification to your phones when any of the selected water leak sensors detects moisture. If
+    you have a smart water shutoff valve, closes it as well.
+    Guide and troubleshooting: https://otonomev.com/en/automations/water-leak-alert-and-valve-shutoff/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/water-leak-alert-and-valve-shutoff.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    sensorler:
+      name: Water leak sensors
+      description: Sensors detecting water. Only moisture (water leak) sensors are listed; you can select multiple sensors.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class: moisture
+    bildirim:
+      name: Notification target
+      description: Notification entity of the Home Assistant Companion app on your phone. Select all phones in the household if applicable.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    vanalar:
+      name: Water valves to close
+      description: >-
+        Optional. Select your smart water shutoff valve if you have one; it will close on a water leak and be noted in
+        the notification. Leave empty to send a notification only.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: valve
+
+mode: queued
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input sensorler
+    to: "on"
+
+variables:
+  vanalar: !input vanalar
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ vanalar | count > 0 }}"
+    then:
+      - action: valve.close_valve
+        target:
+          entity_id: !input vanalar
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      title: Water leak!
+      message: >-
+        {{ trigger.to_state.name }} detected water.{% if vanalar | count > 0 %} The water valve was closed.{% endif %}

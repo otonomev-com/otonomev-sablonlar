@@ -1,0 +1,115 @@
+blueprint:
+  name: Sound siren and notify if a door opens while nobody is home
+  description: >-
+    Sends an immediate phone notification if a selected door or window opens while nobody is home. If you also select a
+    siren, sounds the siren for your chosen duration after a short entry delay if nobody is still home. Determines
+    whether anyone is home from the location of phones running the Home Assistant Companion app. Does not replace a
+    certified alarm system or professional monitoring station.
+    Guide and troubleshooting: https://otonomev.com/en/automations/door-opened-away-siren-and-alert/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/door-opened-away-siren-and-alert.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    sensorler:
+      name: Door and window sensors
+      description: >-
+        Sensors to monitor. Only door, window, garage door, and opening sensors are listed. You can select multiple
+        sensors.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - door
+                - window
+                - garage_door
+                - opening
+    bildirim:
+      name: Notification target
+      description: >-
+        Notification entity of the Home Assistant Companion app on your phone (named after your phone). You can select
+        multiple phones.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    siren:
+      name: Siren
+      description: Siren to sound. Leave empty if you do not want a siren; only a notification will be sent.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: siren
+    bekleme:
+      name: Entry delay before siren
+      description: >-
+        How many seconds to wait after the door opens before sounding the siren. If someone carrying their phone is
+        detected at home during this delay, the siren will not sound. Phone location updates can lag when arriving home;
+        setting this too short may trigger the siren for a returning household member.
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 300
+          step: 10
+          unit_of_measurement: seconds
+          mode: box
+    sure:
+      name: Siren duration
+      description: How many minutes the siren should sound. Keep this short to avoid disturbing neighbors.
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 10
+          step: 1
+          unit_of_measurement: minutes
+          mode: box
+
+mode: single
+max_exceeded: silent
+
+variables:
+  siren: !input siren
+
+triggers:
+  - trigger: state
+    entity_id: !input sensorler
+    from: "off"
+    to: "on"
+
+conditions:
+  - condition: state
+    entity_id: zone.home
+    state: "0"
+
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      title: Opened while nobody is home
+      message: "{{ trigger.to_state.name if trigger.to_state is defined else 'Door' }} opened at {{ now().strftime('%H:%M') }}."
+  - if:
+      - condition: template
+        value_template: "{{ siren | count > 0 }}"
+    then:
+      - delay:
+          seconds: !input bekleme
+      - condition: state
+        entity_id: zone.home
+        state: "0"
+      - action: siren.turn_on
+        target:
+          entity_id: !input siren
+      - delay:
+          minutes: !input sure
+      - action: siren.turn_off
+        target:
+          entity_id: !input siren

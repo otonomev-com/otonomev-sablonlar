@@ -1,0 +1,95 @@
+blueprint:
+  name: Open curtains in the morning and close at sunset
+  description: >-
+    Opens the selected motorized curtains, roller blinds, or shutters every morning at your chosen time and closes them
+    in the evening at sunset. You can set a separate opening time for weekends. Do not select garage doors or gates;
+    covers recognized by Home Assistant as a garage door, gate, or door will not be opened or closed even if selected.
+    Guide and troubleshooting: https://otonomev.com/en/automations/curtains-morning-open-sunset-close/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/curtains-morning-open-sunset-close.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    perdeler:
+      name: Curtains and blinds
+      description: >-
+        Motorized curtains, roller blinds, or shutters to open and close. You can select multiple entities. Do not
+        select garage doors or gates; this automation is not intended for them.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: cover
+    hafta_ici:
+      name: Weekday opening time
+      description: Curtains open at this time from Monday through Friday.
+      default: "07:30:00"
+      selector:
+        time:
+    hafta_sonu:
+      name: Weekend opening time
+      description: Curtains open at this time on Saturday and Sunday.
+      default: "09:30:00"
+      selector:
+        time:
+    zaman_farki:
+      name: Sunset offset
+      description: >-
+        Should curtains close right at sunset, or before or after? Select Before or After and enter the duration.
+        Leave at zero to close right at sunset.
+      default:
+        hours: 0
+        minutes: 0
+        seconds: 0
+      selector:
+        duration:
+          mode: offset
+
+mode: single
+max_exceeded: silent
+
+variables:
+  perdeler: !input perdeler
+  # Covers recognized as a garage door, gate, or door are ignored if selected by mistake.
+  hedef: >-
+    {% set secilen = [perdeler] if perdeler is string else perdeler %}
+    {{ secilen | reject('is_state_attr', 'device_class', 'garage')
+               | reject('is_state_attr', 'device_class', 'gate')
+               | reject('is_state_attr', 'device_class', 'door') | list }}
+
+triggers:
+  - trigger: time
+    at: !input hafta_ici
+    weekday:
+      - mon
+      - tue
+      - wed
+      - thu
+      - fri
+    id: ac
+  - trigger: time
+    at: !input hafta_sonu
+    weekday:
+      - sat
+      - sun
+    id: ac
+  - trigger: sun
+    event: sunset
+    offset: !input zaman_farki
+    id: kapat
+
+actions:
+  - condition: template
+    value_template: "{{ hedef | count > 0 }}"
+  - if:
+      - condition: trigger
+        id: ac
+    then:
+      - action: cover.open_cover
+        target:
+          entity_id: "{{ hedef }}"
+    else:
+      - action: cover.close_cover
+        target:
+          entity_id: "{{ hedef }}"

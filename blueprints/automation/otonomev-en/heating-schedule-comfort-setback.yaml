@@ -1,0 +1,77 @@
+blueprint:
+  name: "Heating schedule: room temperature by time and day"
+  description: >-
+    Sets your thermostat or radiator valve to the comfort temperature when a block in the selected schedule starts, and
+    to the setback temperature when the block ends. You draw which hours on which days should be warm in Home Assistant's
+    Schedule helper, with separate weekday and weekend blocks if needed. The automation only changes the target
+    temperature; it does not turn the boiler on or off directly.
+    Guide and troubleshooting: https://otonomev.com/en/automations/heating-schedule-comfort-setback/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/heating-schedule-comfort-setback.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    program:
+      name: Heating schedule
+      description: >-
+        Schedule helper defining the hours you want the room warm. Create one under Settings → Devices & services →
+        Helpers.
+      selector:
+        entity:
+          filter:
+            - domain: schedule
+    termostatlar:
+      name: Thermostats
+      description: Thermostats or smart radiator valves whose target temperature will be adjusted. You can select multiple entities.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: climate
+    konfor:
+      name: Comfort temperature
+      description: Desired room temperature during scheduled active hours.
+      default: 21
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: slider
+    dusuk:
+      name: Setback temperature
+      description: Desired room temperature outside scheduled hours (at night or while away).
+      default: 17
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: slider
+
+mode: queued
+max_exceeded: silent
+
+variables:
+  konfor: !input konfor
+  dusuk: !input dusuk
+
+triggers:
+  - trigger: state
+    entity_id: !input program
+    to: "on"
+    id: basladi
+  - trigger: state
+    entity_id: !input program
+    to: "off"
+    id: bitti
+
+actions:
+  - action: climate.set_temperature
+    target:
+      entity_id: !input termostatlar
+    data:
+      temperature: "{{ konfor if trigger.id == 'basladi' else dusuk }}"

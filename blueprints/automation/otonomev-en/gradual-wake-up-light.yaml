@@ -1,0 +1,125 @@
+blueprint:
+  name: Gradually brighten wake-up light before alarm time
+  description: >-
+    Turns on the selected lights at minimum brightness ahead of your wake-up time and brightens them a little more each
+    minute until they reach your target brightness at wake-up time. Does nothing if any of the lights are already on at
+    the start; stops if you turn off any of the lights during the ramp.
+    Guide and troubleshooting: https://otonomev.com/en/automations/gradual-wake-up-light/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/gradual-wake-up-light.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    isiklar:
+      name: Lights
+      description: >-
+        Lights to brighten gradually. Choose dimmable bulbs or LED strips; on/off-only relays or smart plugs are not
+        suitable for this automation.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    uyanma_saati:
+      name: Wake-up time
+      description: Time when the lights reach their final brightness.
+      default: "07:00:00"
+      selector:
+        time: {}
+    sure:
+      name: Fade-in duration
+      description: Lights turn on at minimum brightness this long before wake-up time and brighten every minute.
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 60
+          step: 5
+          unit_of_measurement: minutes
+          mode: slider
+    gunler:
+      name: Days
+      description: Days of the week when the automation should run.
+      default:
+        - mon
+        - tue
+        - wed
+        - thu
+        - fri
+      selector:
+        select:
+          multiple: true
+          mode: list
+          options:
+            - label: Monday
+              value: mon
+            - label: Tuesday
+              value: tue
+            - label: Wednesday
+              value: wed
+            - label: Thursday
+              value: thu
+            - label: Friday
+              value: fri
+            - label: Saturday
+              value: sat
+            - label: Sunday
+              value: sun
+    parlaklik:
+      name: Final brightness
+      description: Target brightness level reached at wake-up time.
+      default: 100
+      selector:
+        number:
+          min: 10
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+          mode: slider
+
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  uyanma: !input uyanma_saati
+  sure: !input sure
+
+# Start time = wake-up time - fade-in duration (e.g., 07:00 and 30 minutes: 06:30)
+triggers:
+  - trigger: time
+    at: >-
+      {% set p = uyanma.split(':') %}{% set t = (p[0] | int * 60 + p[1] | int - sure | int) % 1440 %}{{ '%02d:%02d:00' | format(t // 60, t % 60) }}
+    weekday: !input gunler
+
+conditions:
+  - condition: state
+    entity_id: !input isiklar
+    state: "off"
+
+variables:
+  isiklar: !input isiklar
+  parlaklik: !input parlaklik
+  sure_dakika: !input sure
+  adim: "{{ sure_dakika | int + 1 }}"
+
+actions:
+  - repeat:
+      count: "{{ adim }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: "{{ repeat.index > 1 }}"
+          then:
+            - delay:
+                minutes: 1
+            - if:
+                - condition: template
+                  value_template: "{{ expand(isiklar) | selectattr('state', 'eq', 'off') | list | count > 0 }}"
+              then:
+                - stop: One of the lights was turned off; the wake-up light stopped.
+        - action: light.turn_on
+          target:
+            entity_id: !input isiklar
+          data:
+            brightness_pct: "{{ [1, (parlaklik * repeat.index / adim) | round(0) | int] | max }}"

@@ -1,0 +1,91 @@
+blueprint:
+  name: Notify when robot vacuum finishes cleaning or gets stuck
+  description: >-
+    Sends a notification to your phone when the robot vacuum finishes cleaning and docks, or when it gets stuck and
+    reports an error. You can choose which events you want to be notified about.
+    Guide and troubleshooting: https://otonomev.com/en/automations/robot-vacuum-finished-or-stuck-alert/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/robot-vacuum-finished-or-stuck-alert.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    supurge:
+      name: Robot vacuum
+      description: Robot vacuum to monitor. If you have multiple vacuums, you can select all of them.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: vacuum
+    bildirim:
+      name: Notification target
+      description: >-
+        Notification entity of the Home Assistant Companion app on your phone (named after your phone). You can select
+        multiple phones.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    bitince:
+      name: Notify when cleaning finishes
+      description: Sends a notification when the vacuum docks after cleaning or returning to the dock.
+      default: true
+      selector:
+        boolean: {}
+    takilinca:
+      name: Notify when stuck
+      description: Sends a notification when the vacuum enters an error state (stuck, trapped, tangled brush, etc.).
+      default: true
+      selector:
+        boolean: {}
+
+mode: queued
+max: 10
+
+variables:
+  bitince: !input bitince
+  takilinca: !input takilinca
+
+triggers:
+  - trigger: state
+    entity_id: !input supurge
+    from:
+      - cleaning
+      - returning
+    to: docked
+    id: bitti
+  - trigger: state
+    entity_id: !input supurge
+    to: error
+    id: takildi
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: bitti
+          - condition: template
+            value_template: "{{ bitince }}"
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: !input bildirim
+            data:
+              title: Cleaning finished
+              message: "{{ trigger.to_state.name }} finished cleaning and returned to its dock (at {{ now().strftime('%H:%M') }})."
+      - conditions:
+          - condition: trigger
+            id: takildi
+          - condition: template
+            value_template: "{{ takilinca }}"
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: !input bildirim
+            data:
+              title: Vacuum is stuck
+              message: >-
+                {{ trigger.to_state.name }} ran into a problem and stopped (at {{ now().strftime('%H:%M') }}). Details are
+                in the vacuum's own app.

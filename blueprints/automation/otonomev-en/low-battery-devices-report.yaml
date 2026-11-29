@@ -1,0 +1,99 @@
+blueprint:
+  name: Report devices with low battery
+  description: >-
+    Every day at your chosen time, lists all devices whose battery level has dropped below your threshold in a single
+    notification, including sensors that only report binary "low" battery status. Sends nothing if no device has a low
+    battery. Phone and computer batteries from the Home Assistant Companion app are excluded automatically.
+    Guide and troubleshooting: https://otonomev.com/en/automations/low-battery-devices-report/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/low-battery-devices-report.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    esik:
+      name: Battery threshold
+      description: Devices whose battery level falls below this percentage are listed.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    saat:
+      name: Time
+      description: Time of day when the daily report is sent.
+      default: "10:00:00"
+      selector:
+        time: {}
+    bildirim:
+      name: Notification target
+      description: >-
+        Notification entity of the Home Assistant Companion app on your phone (named after your phone).
+        You can select multiple phones.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    haric:
+      name: Batteries to exclude
+      description: >-
+        Optional. Battery sensors you do not want included in the list (e.g., a rechargeable remote control).
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: sensor
+              device_class: battery
+            - domain: binary_sensor
+              device_class: battery
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input saat
+
+variables:
+  esik: !input esik
+  haric: !input haric
+  dusukler: >-
+    {% set disarida = integration_entities('mobile_app') + haric %}
+    {% set ns = namespace(liste=[], adlar=[]) %}
+    {% for s in states.sensor
+         | selectattr('attributes.device_class', 'defined')
+         | selectattr('attributes.device_class', 'eq', 'battery')
+         | selectattr('state', 'is_number')
+         | rejectattr('entity_id', 'in', disarida) %}
+      {% if s.state | float < esik | float %}
+        {% set ad = device_name(s.entity_id) or s.name %}
+        {% set ns.liste = ns.liste + [ad ~ ' (%' ~ (s.state | float | round(0) | int) ~ ')'] %}
+        {% set ns.adlar = ns.adlar + [ad] %}
+      {% endif %}
+    {% endfor %}
+    {% for s in states.binary_sensor
+         | selectattr('attributes.device_class', 'defined')
+         | selectattr('attributes.device_class', 'eq', 'battery')
+         | selectattr('state', 'eq', 'on')
+         | rejectattr('entity_id', 'in', disarida) %}
+      {% set ad = device_name(s.entity_id) or s.name %}
+      {% if ad not in ns.adlar %}
+        {% set ns.liste = ns.liste + [ad ~ ' (battery low)'] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.liste }}
+
+conditions:
+  - condition: template
+    value_template: "{{ dusukler | count > 0 }}"
+
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      message: "Devices with low battery: {{ dusukler | join(', ') }}"

@@ -1,0 +1,90 @@
+blueprint:
+  name: Run bathroom exhaust fan when humidity rises
+  description: >-
+    Turns on the fan when the bathroom humidity sensor rises above the threshold you set. Turns the fan off once
+    humidity drops back down and stays there for 2 minutes. If humidity does not drop, the fan runs at most for the
+    maximum duration you set.
+    If the fan is wired to a relay or smart plug, select that relay or smart plug.
+    Guide and troubleshooting: https://otonomev.com/en/automations/bathroom-exhaust-fan-humidity/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/bathroom-exhaust-fan-humidity.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    nem_sensoru:
+      name: Humidity sensor
+      description: Humidity sensor in the bathroom. Only humidity sensors are listed.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: humidity
+    fan:
+      name: Fan
+      description: >-
+        Fan to turn on. If the fan is connected to a relay or a smart plug, Home Assistant shows it as a switch;
+        select that relay or smart plug.
+      selector:
+        entity:
+          filter:
+            - domain:
+                - fan
+                - switch
+    acma_nemi:
+      name: Turn-on humidity
+      description: The fan turns on when humidity rises above this value.
+      default: 70
+      selector:
+        number:
+          min: 40
+          max: 95
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    kapatma_nemi:
+      name: Turn-off humidity
+      description: The fan stops once humidity drops below this value and stays there for 2 minutes. Must be lower than the turn-on humidity.
+      default: 60
+      selector:
+        number:
+          min: 30
+          max: 90
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    en_uzun_sure:
+      name: Maximum run time
+      description: Even if humidity does not drop, the fan runs at most for this many minutes and then stops.
+      default: 60
+      selector:
+        number:
+          min: 1
+          max: 240
+          step: 1
+          unit_of_measurement: minutes
+          mode: box
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input nem_sensoru
+    above: !input acma_nemi
+
+actions:
+  - action: homeassistant.turn_on
+    target:
+      entity_id: !input fan
+  - wait_for_trigger:
+      - trigger: numeric_state
+        entity_id: !input nem_sensoru
+        below: !input kapatma_nemi
+        for:
+          minutes: 2
+    timeout:
+      minutes: !input en_uzun_sure
+  - action: homeassistant.turn_off
+    target:
+      entity_id: !input fan

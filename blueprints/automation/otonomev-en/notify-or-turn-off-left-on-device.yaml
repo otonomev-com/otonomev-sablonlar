@@ -1,0 +1,99 @@
+blueprint:
+  name: Notify or turn off when a light or device stays on too long
+  description: >-
+    Notifies your phone, turns off the device, or does both when a selected light, smart plug, or fan stays on longer
+    than the duration you set. Nothing happens if it turns off before the time runs out. Each device's timer is counted
+    separately. Do not choose turn-off for smart plugs powering devices that must stay on continuously (refrigerator,
+    router, aquarium pump, medical equipment).
+    Guide and troubleshooting: https://otonomev.com/en/automations/notify-or-turn-off-left-on-device/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/notify-or-turn-off-left-on-device.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    cihazlar:
+      name: Lights and devices
+      description: >-
+        Lights, smart plugs (shown as switches in Home Assistant), and fans to monitor. You can select multiple
+        entities; each entity's duration is tracked separately.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+            - domain: switch
+            - domain: fan
+    sure:
+      name: Duration
+      description: How many minutes the device must stay on before taking action. 60 minutes is 1 hour, 120 minutes is 2 hours.
+      default: 60
+      selector:
+        number:
+          min: 1
+          max: 1440
+          step: 1
+          unit_of_measurement: minutes
+          mode: box
+    ne_yapsin:
+      name: Action to take
+      description: When the time expires, notify only, turn off only, or turn off and notify.
+      default: bildir
+      selector:
+        select:
+          options:
+            - label: Notify only
+              value: bildir
+            - label: Turn off only
+              value: kapat
+            - label: Turn off and notify
+              value: ikisi
+    bildirim:
+      name: Notification target
+      description: >-
+        Notification entity of the Home Assistant Companion app on your phone (named after your phone). You can select
+        multiple phones. You can leave this empty if you selected Turn off only.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+
+mode: parallel
+max_exceeded: silent
+
+variables:
+  ne_yapsin: !input ne_yapsin
+  bildirim: !input bildirim
+  sure: !input sure
+
+triggers:
+  - trigger: state
+    entity_id: !input cihazlar
+    to: "on"
+    for:
+      minutes: !input sure
+
+actions:
+  - variables:
+      sure_metni: >-
+        {% set dk = sure | int(0) %}{% if dk >= 60 and dk % 60 == 0 %}for {{ dk // 60 }} h{% else %}for {{ dk }} min{% endif %}
+  - if:
+      - condition: template
+        value_template: "{{ ne_yapsin in ['kapat', 'ikisi'] }}"
+    then:
+      - action: homeassistant.turn_off
+        target:
+          entity_id: "{{ trigger.entity_id }}"
+  - if:
+      - condition: template
+        value_template: "{{ ne_yapsin in ['bildir', 'ikisi'] and bildirim | length > 0 }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          message: >-
+            {{ trigger.to_state.name }} {{ 'was on' if ne_yapsin == 'ikisi' else 'has been on' }} {{ sure_metni
+            }}{{ '; turned it off.' if ne_yapsin == 'ikisi' else '.' }}

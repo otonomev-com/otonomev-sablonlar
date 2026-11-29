@@ -1,0 +1,68 @@
+blueprint:
+  name: Turn on light when motion is detected and turn off when clear
+  description: >-
+    Turns on the selected light when the motion sensor detects movement. Once motion clears, waits for your chosen
+    duration and turns the light off. If motion is detected again during the wait, the timer restarts.
+    Guide and troubleshooting: https://otonomev.com/en/automations/motion-activated-light/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/motion-activated-light.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    hareket_sensoru:
+      name: Motion sensor
+      description: Sensor detecting movement. Only motion, presence, and occupancy sensors are listed.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - motion
+                - occupancy
+                - presence
+    isik:
+      name: Light
+      description: Light to turn on and off. You can also select multiple lights, smart switches, or relays.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - light
+                - switch
+    kapanma_suresi:
+      name: Turn-off delay
+      description: How many minutes after motion clears before turning the light off.
+      default: 2
+      selector:
+        number:
+          min: 0
+          max: 60
+          step: 0.5
+          unit_of_measurement: minutes
+          mode: box
+
+mode: restart
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input hareket_sensoru
+    from: "off"
+    to: "on"
+
+actions:
+  - action: homeassistant.turn_on
+    target:
+      entity_id: !input isik
+  - wait_for_trigger:
+      - trigger: state
+        entity_id: !input hareket_sensoru
+        from: "on"
+        to: "off"
+  - delay:
+      minutes: !input kapanma_suresi
+  - action: homeassistant.turn_off
+    target:
+      entity_id: !input isik

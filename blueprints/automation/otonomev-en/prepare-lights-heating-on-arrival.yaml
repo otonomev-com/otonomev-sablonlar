@@ -1,0 +1,84 @@
+blueprint:
+  name: Prepare lights and heating when the first person arrives home
+  description: >-
+    When someone arrives at an empty home (based on the location of the Home Assistant Companion app on their phone),
+    turns on the selected lights—optionally only after dark—and sets the thermostat to heat at your target temperature.
+    Does not run if someone is already home.
+    Guide and troubleshooting: https://otonomev.com/en/automations/prepare-lights-heating-on-arrival/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/prepare-lights-heating-on-arrival.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    isiklar:
+      name: Lights to turn on
+      description: >-
+        For example, hallway and living room. You can also select smart plugs or relays. Leave empty to skip turning on lights.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - light
+                - switch
+    yalnizca_karanlikta:
+      name: Turn on lights only after dark
+      description: When enabled, lights turn on only when the sun is below the horizon.
+      default: true
+      selector:
+        boolean: {}
+    termostatlar:
+      name: Thermostats
+      description: >-
+        Boiler thermostat or smart radiator valves. Leave empty to leave heating untouched.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: climate
+    sicaklik:
+      name: Target temperature
+      description: Temperature the thermostats will be set to.
+      default: 21
+      selector:
+        number:
+          min: 10
+          max: 30
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: box
+
+mode: single
+
+triggers:
+  - trigger: state
+    entity_id: zone.home
+    from: "0"
+
+variables:
+  isiklar: !input isiklar
+  yalnizca_karanlikta: !input yalnizca_karanlikta
+  termostatlar: !input termostatlar
+
+actions:
+  - if:
+      - condition: template
+        value_template: >-
+          {{ isiklar | count > 0 and (not yalnizca_karanlikta or is_state('sun.sun', 'below_horizon')) }}
+    then:
+      - action: homeassistant.turn_on
+        target:
+          entity_id: !input isiklar
+  - if:
+      - condition: template
+        value_template: "{{ termostatlar | count > 0 }}"
+    then:
+      - action: climate.set_temperature
+        target:
+          entity_id: !input termostatlar
+        data:
+          temperature: !input sicaklik
+          hvac_mode: heat
