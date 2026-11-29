@@ -1,0 +1,106 @@
+blueprint:
+  name: Run the washing machine in the cheap night period of a three-rate tariff
+  description: >-
+    Load the washing machine in the evening, pick its program and turn on the "Machine ready" toggle. The automation
+    starts the machine in the night period at the time you choose, turns the toggle off and notifies your phone. If the
+    toggle is off, it does nothing that night. In Türkiye's three-rate electricity tariff the night period starts at
+    22:00; on meters whose clock is not adjusted for daylight saving time it starts at 23:00 from the last Sunday of
+    October to the last Sunday of March. That is why the default time is 23:00.
+    Guide and troubleshooting: https://otonomev.com/en/automations/run-washing-machine-off-peak-tariff/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/run-washing-machine-off-peak-tariff.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    makine:
+      name: Plug or button that starts the machine
+      description: >-
+        The smart plug the machine is plugged into, or the machine's start button in Home Assistant. If you pick a
+        plug, the automation turns it on; if you pick a button, it presses it.
+      selector:
+        entity:
+          filter:
+            - domain:
+                - switch
+                - button
+    hazir:
+      name: Machine ready toggle
+      description: >-
+        The toggle (helper) you turn on after loading the machine. The automation only starts the machine while this
+        toggle is on, and turns it off after starting.
+      selector:
+        entity:
+          filter:
+            - domain: input_boolean
+    saat:
+      name: Start time
+      description: The machine starts at this time. Pick a time in the night period (between 23:00 and 06:00).
+      default: "23:00:00"
+      selector:
+        time: {}
+    bildirim:
+      name: Where to send the notification
+      description: >-
+        The notify entity of the Home Assistant app on your phone (it carries your phone's name). You can pick more
+        than one phone.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    gec_kurunca:
+      name: Start right away if you set it late
+      description: >-
+        If you turn the toggle on after the start time but before 06:00, the machine starts without waiting. If this
+        is off, it waits for the start time the next night.
+      default: true
+      selector:
+        boolean: {}
+
+mode: single
+
+variables:
+  makine: !input makine
+  gec_kurunca: !input gec_kurunca
+
+triggers:
+  - trigger: time
+    at: !input saat
+    id: saat
+  - trigger: state
+    entity_id: !input hazir
+    to: "on"
+    id: hazir
+
+conditions:
+  - condition: state
+    entity_id: !input hazir
+    state: "on"
+  - condition: time
+    after: !input saat
+    before: "06:00:00"
+  - condition: template
+    value_template: "{{ trigger.id == 'saat' or gec_kurunca }}"
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ makine.startswith('button.') }}"
+    then:
+      - action: button.press
+        target:
+          entity_id: !input makine
+    else:
+      - action: switch.turn_on
+        target:
+          entity_id: !input makine
+  - action: input_boolean.turn_off
+    target:
+      entity_id: !input hazir
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      title: Washing machine started
+      message: "You're in the night period; the machine was started (at {{ now().strftime('%H:%M') }})."

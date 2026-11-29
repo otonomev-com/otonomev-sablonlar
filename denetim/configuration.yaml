@@ -545,5 +545,15 @@ automation sablonlar:
         bildirim:
           - notify.telefon
 
+  - id: denetim_en_run_washing_machine_off_peak_tariff
+    alias: "Audit EN: Gece tarifesinde çamaşır"
+    use_blueprint:
+      path: otonomev-en/run-washing-machine-off-peak-tariff.yaml
+      input:
+        makine: switch.camasir_makinesi_prizi
+        hazir: input_boolean.makine_hazir
+        bildirim:
+          - notify.telefon
+
 
 automation duz: !include_dir_list otomasyonlar
