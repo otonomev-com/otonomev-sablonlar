@@ -1,0 +1,111 @@
+blueprint:
+  name: Aylık elektrik tüketimi eşiğe yaklaşınca haber ver
+  description: >-
+    Bu ayki elektrik tüketimin belirlediğin eşiğin seçtiğin yüzdesine ulaşınca telefonuna haber verir. İstersen eşiği
+    aşınca ikinci bir bildirim de gönderir. Tüketim sensörü olarak ayda bir sıfırlanan bir Yardımcı Sayaç (utility
+    meter) seç. Sayaç sıfırlanınca otomasyon yeni ayda yeniden uyarır.
+    Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/elektrik-tuketimi-esik/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/elektrik-tuketimi-esik.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    tuketim:
+      name: Aylık tüketim sensörü
+      description: >-
+        Ayın başında sıfırlanan elektrik tüketimi sensörü (Yardımcı Sayaç, döngüsü Aylık). Birimi kWh, Wh ya da MWh
+        olabilir; otomasyon kWh'ye çevirir.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: energy
+    esik:
+      name: Aylık eşik (kWh)
+      description: Bu ay geçmek istemediğin tüketim. Faturalarına bakarak kendin belirle.
+      selector:
+        number:
+          min: 1
+          max: 100000
+          step: 1
+          mode: box
+          unit_of_measurement: kWh
+    yuzde:
+      name: Uyarı yüzdesi
+      description: Tüketim eşiğin bu yüzdesine ulaşınca ilk bildirim gelir.
+      default: 80
+      selector:
+        number:
+          min: 10
+          max: 99
+          step: 1
+          unit_of_measurement: "%"
+    bildirim:
+      name: Bildirim gidecek yer
+      description: >-
+        Telefonundaki Home Assistant uygulamasının bildirim varlığı (telefonunun adını taşır). Birden çok telefon
+        seçebilirsin.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    asinca:
+      name: Eşik aşılınca da haber ver
+      description: Açıksa tüketim eşiği aştığında ikinci bir bildirim gelir.
+      default: true
+      selector:
+        boolean: {}
+
+mode: queued
+
+trigger_variables:
+  tuketim: !input tuketim
+  esik: !input esik
+  yuzde: !input yuzde
+
+triggers:
+  - trigger: template
+    value_template: >-
+      {% set c = {'Wh': 0.001, 'kWh': 1, 'MWh': 1000} %}
+      {% set kwh = states(tuketim) | float(0) * c.get(state_attr(tuketim, 'unit_of_measurement'), 1) %}
+      {{ kwh >= esik * yuzde / 100 }}
+    id: yaklasti
+  - trigger: template
+    value_template: >-
+      {% set c = {'Wh': 0.001, 'kWh': 1, 'MWh': 1000} %}
+      {% set kwh = states(tuketim) | float(0) * c.get(state_attr(tuketim, 'unit_of_measurement'), 1) %}
+      {{ kwh >= esik }}
+    id: asti
+
+variables:
+  asinca: !input asinca
+  carpan: "{{ {'Wh': 0.001, 'kWh': 1, 'MWh': 1000}.get(state_attr(tuketim, 'unit_of_measurement'), 1) }}"
+  kwh: "{{ states(tuketim) | float(0) * carpan }}"
+  yazi: "{{ kwh | round(0) | int }}"
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ (trigger.id == 'yaklasti' and kwh < esik) or (trigger.id == 'asti' and asinca) }}
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: yaklasti
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: !input bildirim
+            data:
+              title: Elektrik tüketimi eşiğe yaklaştı
+              message: Bu ay {{ yazi }} kWh elektrik harcandı. Eşiğin {{ esik | int }} kWh.
+    default:
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          title: Elektrik tüketimi eşiği aştı
+          message: Bu ay {{ yazi }} kWh elektrik harcandı ve {{ esik | int }} kWh'lik eşiğini aştın.

@@ -283,4 +283,14 @@ automation sablonlar:
         bildirim:
           - notify.telefon
 
+  - id: denetim_elektrik_tuketimi_esik
+    alias: "Denetim: Aylık elektrik tüketimi eşiğe yaklaşınca haber ver"
+    use_blueprint:
+      path: otonomev/elektrik-tuketimi-esik.yaml
+      input:
+        tuketim: sensor.aylik_elektrik_tuketimi
+        esik: 300
+        bildirim:
+          - notify.telefon
+
 automation duz: !include_dir_list otomasyonlar
