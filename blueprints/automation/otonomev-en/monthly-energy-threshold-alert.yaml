@@ -1,0 +1,111 @@
+blueprint:
+  name: Notify when monthly electricity use nears your limit
+  description: >-
+    Notifies your phone when this month's electricity use reaches the percentage you choose of your monthly limit.
+    Optionally sends a second notification when the limit is exceeded. Pick a Utility Meter helper that resets
+    monthly as the consumption sensor. When the meter resets, the automation warns again in the new month.
+    Guide and troubleshooting: https://otonomev.com/en/automations/monthly-energy-threshold-alert/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/monthly-energy-threshold-alert.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    tuketim:
+      name: Monthly consumption sensor
+      description: >-
+        Electricity consumption sensor that resets at the start of each month (Utility Meter helper, cycle Monthly).
+        Its unit can be kWh, Wh or MWh; the automation converts to kWh.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: energy
+    esik:
+      name: Monthly limit (kWh)
+      description: The consumption you don't want to exceed this month. Set it yourself based on your bills.
+      selector:
+        number:
+          min: 1
+          max: 100000
+          step: 1
+          mode: box
+          unit_of_measurement: kWh
+    yuzde:
+      name: Warning percentage
+      description: The first notification is sent when consumption reaches this percentage of your limit.
+      default: 80
+      selector:
+        number:
+          min: 10
+          max: 99
+          step: 1
+          unit_of_measurement: "%"
+    bildirim:
+      name: Notify
+      description: >-
+        The notify entity of the Home Assistant app on your phone (it carries your phone's name). You can select more
+        than one phone.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    asinca:
+      name: Also notify when the limit is exceeded
+      description: If on, a second notification is sent when consumption exceeds the limit.
+      default: true
+      selector:
+        boolean: {}
+
+mode: queued
+
+trigger_variables:
+  tuketim: !input tuketim
+  esik: !input esik
+  yuzde: !input yuzde
+
+triggers:
+  - trigger: template
+    value_template: >-
+      {% set c = {'Wh': 0.001, 'kWh': 1, 'MWh': 1000} %}
+      {% set kwh = states(tuketim) | float(0) * c.get(state_attr(tuketim, 'unit_of_measurement'), 1) %}
+      {{ kwh >= esik * yuzde / 100 }}
+    id: yaklasti
+  - trigger: template
+    value_template: >-
+      {% set c = {'Wh': 0.001, 'kWh': 1, 'MWh': 1000} %}
+      {% set kwh = states(tuketim) | float(0) * c.get(state_attr(tuketim, 'unit_of_measurement'), 1) %}
+      {{ kwh >= esik }}
+    id: asti
+
+variables:
+  asinca: !input asinca
+  carpan: "{{ {'Wh': 0.001, 'kWh': 1, 'MWh': 1000}.get(state_attr(tuketim, 'unit_of_measurement'), 1) }}"
+  kwh: "{{ states(tuketim) | float(0) * carpan }}"
+  yazi: "{{ kwh | round(0) | int }}"
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ (trigger.id == 'yaklasti' and kwh < esik) or (trigger.id == 'asti' and asinca) }}
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: yaklasti
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: !input bildirim
+            data:
+              title: Electricity use is nearing your limit
+              message: "{{ yazi }} kWh of electricity used this month. Your limit is {{ esik | int }} kWh."
+    default:
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          title: Electricity use exceeded your limit
+          message: "{{ yazi }} kWh of electricity used this month, above your {{ esik | int }} kWh limit."

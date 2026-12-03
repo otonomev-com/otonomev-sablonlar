@@ -515,6 +515,16 @@ automation sablonlar:
         bildirim:
           - notify.telefon
 
+  - id: denetim_en_monthly_energy_threshold_alert
+    alias: "Audit EN: Aylık elektrik eşiği"
+    use_blueprint:
+      path: otonomev-en/monthly-energy-threshold-alert.yaml
+      input:
+        tuketim: sensor.aylik_elektrik_tuketimi
+        esik: 300
+        bildirim:
+          - notify.telefon
+
   - id: denetim_en_high_humidity_mold_risk_alert
     alias: "Audit EN: Nem uzun süre yüksek"
     use_blueprint:
