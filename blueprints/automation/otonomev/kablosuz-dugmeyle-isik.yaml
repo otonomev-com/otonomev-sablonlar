@@ -1,0 +1,117 @@
+blueprint:
+  name: Kablosuz düğmeye basınca ışığı aç, kapat ya da kıs
+  description: >-
+    Kablosuz düğmeye tek basınca ışık açılır ya da kapanır, çift basınca tam parlaklıkta yanar, basılı tutunca
+    kısık yanar. Düğme Home Assistant'ta olay varlığı (event.) olarak görünmeli. Düğmenin gönderdiği olay türlerinin
+    adlarını, olay varlığının Olay türleri niteliğinde görebilirsin.
+    Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/kablosuz-dugmeyle-isik/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/kablosuz-dugmeyle-isik.yaml
+  homeassistant:
+    min_version: "2026.12.0"
+  input:
+    dugme:
+      name: Kablosuz düğme
+      description: Düğmenin olay varlığı (varlık kimliği event. ile başlar).
+      selector:
+        entity:
+          filter:
+            - domain: event
+    isik:
+      name: Işık
+      description: Düğmenin yöneteceği ışık. Birden çok ışık seçebilirsin.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    tek_basis:
+      name: Tek basışın olay türü
+      description: >-
+        Tek basınca düğmenin gönderdiği olay türünün adı (ör. single). Olay varlığının Olay türleri niteliğinde
+        yazanlardan birini, aynı yazılışla gir. Bu basışta ışık açılır ya da kapanır.
+      selector:
+        text: {}
+    cift_basis:
+      name: Çift basışın olay türü
+      description: Çift basınca gelen olay türünün adı (ör. double). Boş bırakırsan çift basış bir şey yapmaz.
+      default: ""
+      selector:
+        text: {}
+    uzun_basis:
+      name: Uzun basışın olay türü
+      description: Basılı tutunca gelen olay türünün adı (ör. hold). Boş bırakırsan uzun basış bir şey yapmaz.
+      default: ""
+      selector:
+        text: {}
+    cift_parlaklik:
+      name: Çift basışta parlaklık
+      description: Çift basınca ışığın yanacağı parlaklık.
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    uzun_parlaklik:
+      name: Uzun basışta parlaklık
+      description: Basılı tutunca ışığın yanacağı parlaklık (ör. gece için kısık).
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+
+mode: queued
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input dugme
+    not_from:
+      - unavailable
+    not_to:
+      - unavailable
+      - unknown
+
+variables:
+  tek_basis: !input tek_basis
+  cift_basis: !input cift_basis
+  uzun_basis: !input uzun_basis
+  tur: "{{ trigger.to_state.attributes.event_type | default('') }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ tur != '' and tur in [tek_basis, cift_basis, uzun_basis] }}"
+
+actions:
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ tur == tek_basis }}"
+        sequence:
+          - action: light.toggle
+            target:
+              entity_id: !input isik
+      - conditions:
+          - condition: template
+            value_template: "{{ tur == cift_basis }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input isik
+            data:
+              brightness_pct: !input cift_parlaklik
+      - conditions:
+          - condition: template
+            value_template: "{{ tur == uzun_basis }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input isik
+            data:
+              brightness_pct: !input uzun_parlaklik

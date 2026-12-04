@@ -576,5 +576,17 @@ automation sablonlar:
         bildirim:
           - notify.telefon
 
+  - id: denetim_kablosuz_dugmeyle_isik
+    alias: "Denetim: Kablosuz düğmeye basınca ışığı aç, kapat ya da kıs"
+    use_blueprint:
+      path: otonomev/kablosuz-dugmeyle-isik.yaml
+      input:
+        dugme: event.salon_kumandasi
+        isik:
+          - light.salon
+        tek_basis: single
+        cift_basis: double
+        uzun_basis: hold
+
 automation duz: !include_dir_list otomasyonlar
 automation duz_en: !include_dir_list otomasyonlar-en
