@@ -1,0 +1,76 @@
+blueprint:
+  name: Duman ya da gaz algılanınca haber ver, dumanda ışıkları aç
+  description: >-
+    Seçtiğin duman, gaz ya da karbonmonoksit dedektörlerinden biri alarm verince telefonlara hemen bildirim gönderir.
+    Duman algılanınca evdeki bütün ışıkları tam parlaklıkta açar; gaz ve karbonmonoksitte ışıklara dokunmaz. Lisanslı
+    bir yangın ya da gaz alarm sisteminin yerini tutmaz. Anlatım ve sorun giderme:
+    https://otonomev.com/otomasyonlar/duman-gaz-uyarisi/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/duman-gaz-uyarisi.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    dedektorler:
+      name: Dedektörler
+      description: >-
+        Alarm verince haber verecek dedektörler. Listede yalnızca duman, gaz ve karbonmonoksit sensörleri çıkar; birden
+        çok seçebilirsin.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - smoke
+                - gas
+                - carbon_monoxide
+    bildirim:
+      name: Bildirim gidecek yer
+      description: Telefonundaki Home Assistant uygulamasının bildirim varlığı. Evde birden çok telefon varsa hepsini seç.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    isiklari_ac:
+      name: Dumanda bütün ışıkları aç
+      description: >-
+        Açıksa duman algılanınca evdeki bütün ışıklar tam parlaklıkta yanar. Gaz ve karbonmonoksit algılanınca ışıklara
+        hiç dokunulmaz.
+      default: true
+      selector:
+        boolean: {}
+
+mode: queued
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input dedektorler
+    to: "on"
+
+variables:
+  isiklari_ac: !input isiklari_ac
+  tur: "{{ state_attr(trigger.entity_id, 'device_class') }}"
+  isik_acilsin: "{{ isiklari_ac and tur == 'smoke' }}"
+  ad: >-
+    {% if tur == 'smoke' %}duman{% elif tur == 'carbon_monoxide' %}karbonmonoksit{% else %}gaz{% endif %}
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ isik_acilsin }}"
+    then:
+      - action: light.turn_on
+        target:
+          entity_id: all
+        data:
+          brightness_pct: 100
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      title: "{{ ad | capitalize }} algılandı!"
+      message: >-
+        {{ trigger.to_state.name }} {{ ad }} algıladı.{% if isik_acilsin %} Bütün ışıklar açıldı.{% endif %}

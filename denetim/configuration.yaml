@@ -588,5 +588,17 @@ automation sablonlar:
         cift_basis: double
         uzun_basis: hold
 
+  - id: denetim_duman_gaz_uyarisi
+    alias: "Denetim: Duman ya da gaz algılanınca haber ver, dumanda ışıkları aç"
+    use_blueprint:
+      path: otonomev/duman-gaz-uyarisi.yaml
+      input:
+        dedektorler:
+          - binary_sensor.mutfak_duman
+          - binary_sensor.mutfak_gaz
+        bildirim:
+          - notify.telefon
+        isiklari_ac: true
+
 automation duz: !include_dir_list otomasyonlar
 automation duz_en: !include_dir_list otomasyonlar-en

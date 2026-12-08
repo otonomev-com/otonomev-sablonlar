@@ -1,0 +1,35 @@
+alias: Duman ya da gaz algılanınca haber ver, dumanda ışıkları aç
+description: >-
+  Duman, gaz ya da karbonmonoksit dedektörü alarm verince telefona bildirim gönderir; dumanda bütün ışıkları açar.
+  (OtonomEv, O18)
+mode: queued
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.mutfak_duman   # (duman dedektörlerinin varlık kimlikleri)
+      - binary_sensor.salon_duman
+    to: "on"
+    id: duman
+  - trigger: state
+    entity_id:
+      - binary_sensor.mutfak_gaz   # (gaz ve karbonmonoksit dedektörlerinin varlık kimlikleri; yoksa bu tetikleyiciyi sil)
+      - binary_sensor.koridor_karbonmonoksit
+    to: "on"
+    id: gaz
+conditions: []
+actions:
+  - if:
+      - condition: trigger
+        id: duman
+    then:
+      - action: light.turn_on
+        target:
+          entity_id: all
+        data:
+          brightness_pct: 100
+  - action: notify.send_message
+    target:
+      entity_id: notify.telefon   # (telefonunun bildirim varlığı)
+    data:
+      title: "{{ 'Duman algılandı!' if trigger.id == 'duman' else 'Gaz algılandı!' }}"
+      message: "{{ trigger.to_state.name }} alarm veriyor."
