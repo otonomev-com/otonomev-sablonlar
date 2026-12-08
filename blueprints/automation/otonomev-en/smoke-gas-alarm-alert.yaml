@@ -1,0 +1,76 @@
+blueprint:
+  name: Notify on smoke or gas, turn on lights for smoke
+  description: >-
+    When one of the smoke, gas or carbon monoxide detectors you choose raises an alarm, it immediately notifies your
+    phones. On smoke it turns on every light in the home at full brightness; on gas and carbon monoxide it does not
+    touch the lights. It does not replace a certified fire or gas alarm system. Guide and troubleshooting:
+    https://otonomev.com/en/automations/smoke-gas-alarm-alert/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/smoke-gas-alarm-alert.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    dedektorler:
+      name: Detectors
+      description: >-
+        Detectors that trigger a notification when they raise an alarm. Only smoke, gas and carbon monoxide sensors
+        appear in the list; you can select more than one.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - smoke
+                - gas
+                - carbon_monoxide
+    bildirim:
+      name: Notify
+      description: The notify entity of the Home Assistant app on your phone. If there are several phones at home, select them all.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    isiklari_ac:
+      name: Turn on all lights on smoke
+      description: >-
+        If on, every light in the home turns on at full brightness when smoke is detected. The lights are never touched
+        when gas or carbon monoxide is detected.
+      default: true
+      selector:
+        boolean: {}
+
+mode: queued
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input dedektorler
+    to: "on"
+
+variables:
+  isiklari_ac: !input isiklari_ac
+  tur: "{{ state_attr(trigger.entity_id, 'device_class') }}"
+  isik_acilsin: "{{ isiklari_ac and tur == 'smoke' }}"
+  ad: >-
+    {% if tur == 'smoke' %}smoke{% elif tur == 'carbon_monoxide' %}carbon monoxide{% else %}gas{% endif %}
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ isik_acilsin }}"
+    then:
+      - action: light.turn_on
+        target:
+          entity_id: all
+        data:
+          brightness_pct: 100
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      title: "{{ ad | capitalize }} detected!"
+      message: >-
+        {{ trigger.to_state.name }} detected {{ ad }}.{% if isik_acilsin %} All lights turned on.{% endif %}
