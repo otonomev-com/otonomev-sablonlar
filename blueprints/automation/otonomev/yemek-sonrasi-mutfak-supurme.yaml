@@ -1,0 +1,140 @@
+blueprint:
+  name: Akşam yemeğinden sonra mutfağı robot süpürgeye süpürt
+  description: >-
+    Akşam belirlediğin saatler arasında mutfakta uzun süre biri bulunduktan sonra mutfak boşalınca robot süpürgeye
+    yalnızca mutfağı (ya da seçtiğin odaları) süpürtür. Günde en çok bir kez çalışır. Süpürge yuvasında değilse bir şey
+    yapmaz. Kısa mutfak ziyaretlerinde (bir bardak su almak gibi) çalışmaz.
+    Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/yemek-sonrasi-mutfak-supurme/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/yemek-sonrasi-mutfak-supurme.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    hareket:
+      name: Mutfaktaki hareket ya da varlık sensörü
+      description: >-
+        Biri mutfaktayken açık kalan sensör. Varlık (mmWave) sensörü en iyi sonucu verir. Hareket sensörü, hareket
+        sürdükçe açık kalıyorsa olur.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              device_class: [motion, occupancy, presence]
+    en_az_sure:
+      name: Mutfakta en az kaç dakika bulunulsun?
+      description: Sensör bu kadar dakika aralıksız açık kaldıysa yemek hazırlandı ya da yendi sayılır.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 180
+          step: 1
+          unit_of_measurement: dakika
+          mode: box
+    bos_sure:
+      name: Mutfak kaç dakika boş kalınca süpürsün?
+      description: Sensör bu kadar dakika kapalı kalınca mutfak boşaldı sayılır.
+      default: 15
+      selector:
+        number:
+          min: 1
+          max: 120
+          step: 1
+          unit_of_measurement: dakika
+          mode: box
+    baslangic:
+      name: Saat aralığının başı
+      description: Mutfak bu saatten önce boşalırsa süpürmez.
+      default: "18:00:00"
+      selector:
+        time: {}
+    bitis:
+      name: Saat aralığının sonu
+      description: Mutfak bu saatten sonra boşalırsa süpürmez. Gece yarısını geçen aralık da olur (ör. 20:00 – 01:00).
+      default: "23:00:00"
+      selector:
+        time: {}
+    supurge:
+      name: Robot süpürge
+      description: Süpürme sırasında yuvasında olması gereken robot süpürge.
+      selector:
+        entity:
+          filter:
+            - domain: vacuum
+    alanlar:
+      name: Süpürülecek odalar
+      description: >-
+        Süpürgenin oda (bölge) haritası Home Assistant'ta odalarla eşleştirilmiş olmalı. Boş bırakırsan süpürge bütün evi
+        süpürür.
+      default: []
+      selector:
+        area:
+          multiple: true
+    bildirim:
+      name: Bildirim gidecek yer (isteğe bağlı)
+      description: Süpürme başlayınca haber gelmesini istiyorsan telefonunun bildirim varlığını seç.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+
+mode: single
+max_exceeded: silent
+
+variables:
+  en_az_sure: !input en_az_sure
+  alanlar: !input alanlar
+  bildirim: !input bildirim
+  supurge: !input supurge
+
+triggers:
+  - trigger: state
+    entity_id: !input hareket
+    from: "on"
+    to: "off"
+    for:
+      minutes: !input bos_sure
+
+conditions:
+  - condition: time
+    after: !input baslangic
+    before: !input bitis
+  - alias: Mutfakta en az belirlenen süre bulunuldu
+    condition: template
+    value_template: >-
+      {{ (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() >= en_az_sure * 60 }}
+  - alias: Bugün daha önce çalışmadı
+    condition: template
+    value_template: >-
+      {{ this.attributes.last_triggered is none or as_local(this.attributes.last_triggered).date() != now().date() }}
+  - alias: Süpürge yuvasında
+    condition: state
+    entity_id: !input supurge
+    state: docked
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ alanlar | count > 0 }}"
+    then:
+      - action: vacuum.clean_area
+        target:
+          entity_id: !input supurge
+        data:
+          cleaning_area_id: !input alanlar
+    else:
+      - action: vacuum.start
+        target:
+          entity_id: !input supurge
+  - if:
+      - condition: template
+        value_template: "{{ bildirim | count > 0 }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: "{{ bildirim }}"
+        data:
+          message: Mutfak boşaldı; robot süpürge mutfağı süpürmeye başladı.

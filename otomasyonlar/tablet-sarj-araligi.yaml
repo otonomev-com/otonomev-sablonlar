@@ -1,0 +1,38 @@
+alias: Tablet şarjını %20 ile %80 arasında tut
+description: Tabletin pili %20'nin altına inince şarj prizini açar, %80'i geçince kapatır. (OtonomEv, O56)
+mode: queued
+max_exceeded: silent
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.salon_tableti_pil   # (tabletin pil sensörü)
+    below: 20   # (alt sınır, yüzde)
+    id: dusuk
+  - trigger: numeric_state
+    entity_id: sensor.salon_tableti_pil   # (aynı pil sensörü)
+    above: 80   # (üst sınır, yüzde; pil bunu geçince çalışır)
+    id: dolu
+  - trigger: state
+    entity_id: sensor.salon_tableti_pil   # (aynı pil sensörü)
+    to:
+      - unavailable
+      - unknown
+    for:
+      minutes: 30   # (pil bilgisi bu kadar gelmezse prizi aç)
+    id: bilgisiz
+conditions: []
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: [dusuk, bilgisiz]
+        sequence:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.tablet_prizi   # (tabletin şarj prizi)
+      - conditions:
+          - condition: trigger
+            id: dolu
+        sequence:
+          - action: switch.turn_off
+            target:
+              entity_id: switch.tablet_prizi   # (aynı priz)

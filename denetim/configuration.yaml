@@ -600,5 +600,25 @@ automation sablonlar:
           - notify.telefon
         isiklari_ac: true
 
+  - id: denetim_tablet_sarj_araligi
+    alias: "Denetim: Tablet şarjını iki yüzde arasında tut"
+    use_blueprint:
+      path: otonomev/tablet-sarj-araligi.yaml
+      input:
+        pil: sensor.salon_tableti_pil
+        priz: switch.tablet_prizi
+        alt: 20
+        ust: 80
+
+  - id: denetim_yemek_sonrasi_mutfak_supurme
+    alias: "Denetim: Akşam yemeğinden sonra mutfağı robot süpürgeye süpürt"
+    use_blueprint:
+      path: otonomev/yemek-sonrasi-mutfak-supurme.yaml
+      input:
+        hareket: binary_sensor.mutfak_varlik
+        supurge: vacuum.robot_supurge
+        alanlar:
+          - mutfak
+
 automation duz: !include_dir_list otomasyonlar
 automation duz_en: !include_dir_list otomasyonlar-en

@@ -1,0 +1,130 @@
+blueprint:
+  name: Tablet şarjını iki yüzde arasında tut (akıllı prizle)
+  description: >-
+    Duvara asılı ya da sürekli prize takılı duran bir tabletin şarjını, takılı olduğu akıllı prizi açıp kapatarak iki
+    yüzde arasında tutar. Pil alt sınırın altına inince prizi açar, üst sınırı geçince kapatır. Pil bilgisi bir süre
+    gelmezse tablet kapanmasın diye prizi açar.
+    Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/tablet-sarj-araligi/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/tablet-sarj-araligi.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    pil:
+      name: Tabletin pil sensörü
+      description: >-
+        Tabletin pil yüzdesini gösteren sensör. Tablette Home Assistant uygulaması (ya da duvar paneli uygulaması) kuruluysa
+        bu sensör uygulamayla gelir.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: battery
+    priz:
+      name: Tabletin şarj prizi
+      description: Tabletin şarj aletinin takılı olduğu akıllı priz (Home Assistant'ta anahtar olarak görünür).
+      selector:
+        entity:
+          filter:
+            - domain: switch
+    alt:
+      name: Alt sınır
+      description: Pil bu yüzdenin altına inince priz açılır.
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 60
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    ust:
+      name: Üst sınır
+      description: Pil bu yüzdeyi geçince priz kapanır. Alt sınırdan büyük olmalı.
+      default: 80
+      selector:
+        number:
+          min: 40
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    bilgisiz_sure:
+      name: Pil bilgisi gelmezse kaç dakika sonra prizi açsın?
+      description: Pil sensörü bu süre boyunca kullanılamıyor ya da bilinmiyor durumda kalırsa priz açılır.
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 240
+          step: 5
+          unit_of_measurement: dakika
+          mode: box
+
+mode: queued
+max_exceeded: silent
+
+variables:
+  pil: !input pil
+  alt: !input alt
+  ust: !input ust
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input pil
+    below: !input alt
+    id: dusuk
+  - trigger: numeric_state
+    entity_id: !input pil
+    above: !input ust
+    id: dolu
+  - trigger: state
+    entity_id: !input pil
+    to:
+      - unavailable
+      - unknown
+    for:
+      minutes: !input bilgisiz_sure
+    id: bilgisiz
+  - trigger: homeassistant
+    event: start
+    id: baslangic
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: [dusuk, bilgisiz]
+        sequence:
+          - action: switch.turn_on
+            target:
+              entity_id: !input priz
+      - conditions:
+          - condition: trigger
+            id: dolu
+        sequence:
+          - action: switch.turn_off
+            target:
+              entity_id: !input priz
+      - conditions:
+          - condition: trigger
+            id: baslangic
+          - condition: template
+            value_template: "{{ states(pil) | is_number }}"
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ states(pil) | float < alt }}"
+            then:
+              - action: switch.turn_on
+                target:
+                  entity_id: !input priz
+            else:
+              - if:
+                  - condition: template
+                    value_template: "{{ states(pil) | float >= ust }}"
+                then:
+                  - action: switch.turn_off
+                    target:
+                      entity_id: !input priz

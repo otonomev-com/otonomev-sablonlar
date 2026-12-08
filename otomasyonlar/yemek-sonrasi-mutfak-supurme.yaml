@@ -1,0 +1,33 @@
+alias: Akşam yemeğinden sonra mutfağı süpür
+description: >-
+  18:00–23:00 arasında mutfakta en az 20 dakika bulunulduktan sonra mutfak 15 dakika boş kalınca robot süpürgeye yalnızca
+  mutfağı süpürtür; günde bir kez. (OtonomEv, O57)
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.mutfak_varlik   # (mutfaktaki hareket ya da varlık sensörü)
+    from: "on"
+    to: "off"
+    for:
+      minutes: 15   # (mutfak kaç dakika boş kalınca)
+conditions:
+  - condition: time
+    after: "18:00:00"   # (saat aralığının başı)
+    before: "23:00:00"   # (saat aralığının sonu)
+  - condition: template   # mutfakta en az 20 dakika aralıksız bulunuldu
+    value_template: >-
+      {{ (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() >= 20 * 60 }}
+  - condition: template   # bugün daha önce çalışmadı
+    value_template: >-
+      {{ this.attributes.last_triggered is none or as_local(this.attributes.last_triggered).date() != now().date() }}
+  - condition: state
+    entity_id: vacuum.robot_supurge   # (robot süpürgen)
+    state: docked
+actions:
+  - action: vacuum.clean_area
+    target:
+      entity_id: vacuum.robot_supurge   # (aynı süpürge)
+    data:
+      cleaning_area_id:
+        - mutfak   # (süpürülecek odanın kimliği)
