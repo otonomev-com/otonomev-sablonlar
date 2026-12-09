@@ -1,0 +1,33 @@
+alias: Vacuum the kitchen after dinner
+description: >-
+  Between 18:00 and 23:00, after someone spends at least 20 minutes in the kitchen and it stays empty for 15 minutes,
+  sends the robot vacuum to clean only the kitchen; once a day. (OtonomEv, O57)
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.kitchen_presence   # (kitchen motion or presence sensor)
+    from: "on"
+    to: "off"
+    for:
+      minutes: 15   # (how many minutes the kitchen must stay empty)
+conditions:
+  - condition: time
+    after: "18:00:00"   # (start of time window)
+    before: "23:00:00"   # (end of time window)
+  - condition: template   # spent at least 20 continuous minutes in the kitchen
+    value_template: >-
+      {{ (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() >= 20 * 60 }}
+  - condition: template   # has not already run today
+    value_template: >-
+      {{ this.attributes.last_triggered is none or as_local(this.attributes.last_triggered).date() != now().date() }}
+  - condition: state
+    entity_id: vacuum.robot_vacuum   # (your robot vacuum)
+    state: docked
+actions:
+  - action: vacuum.clean_area
+    target:
+      entity_id: vacuum.robot_vacuum   # (same vacuum)
+    data:
+      cleaning_area_id:
+        - kitchen   # (ID of the room to vacuum)

@@ -1,0 +1,130 @@
+blueprint:
+  name: Keep tablet battery between two percentages (with a smart plug)
+  description: >-
+    Keeps a wall-mounted or always-plugged-in tablet's battery between two percentages by turning its smart plug on and
+    off. Turns the plug on when the battery drops below the lower limit and off when it goes above the upper limit. If
+    battery data stops arriving for a while, it turns the plug on so the tablet does not shut down. Guide and
+    troubleshooting: https://otonomev.com/en/automations/tablet-charge-range/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/tablet-charge-range.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    pil:
+      name: Tablet battery sensor
+      description: >-
+        The sensor showing the tablet's battery percentage. If the Home Assistant app (or a wall-panel app) is installed
+        on the tablet, this sensor is created automatically.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: battery
+    priz:
+      name: Tablet charger smart plug
+      description: The smart plug the tablet charger is plugged into (appears as a switch in Home Assistant).
+      selector:
+        entity:
+          filter:
+            - domain: switch
+    alt:
+      name: Lower limit
+      description: The plug turns on when the battery drops below this percentage.
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 60
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    ust:
+      name: Upper limit
+      description: The plug turns off when the battery goes above this percentage. Must be higher than the lower limit.
+      default: 80
+      selector:
+        number:
+          min: 40
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+    bilgisiz_sure:
+      name: Turn plug on if battery data is missing for how many minutes?
+      description: If the battery sensor stays unavailable or unknown for this long, the plug turns on.
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 240
+          step: 5
+          unit_of_measurement: minutes
+          mode: box
+
+mode: queued
+max_exceeded: silent
+
+variables:
+  pil: !input pil
+  alt: !input alt
+  ust: !input ust
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input pil
+    below: !input alt
+    id: dusuk
+  - trigger: numeric_state
+    entity_id: !input pil
+    above: !input ust
+    id: dolu
+  - trigger: state
+    entity_id: !input pil
+    to:
+      - unavailable
+      - unknown
+    for:
+      minutes: !input bilgisiz_sure
+    id: bilgisiz
+  - trigger: homeassistant
+    event: start
+    id: baslangic
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: [dusuk, bilgisiz]
+        sequence:
+          - action: switch.turn_on
+            target:
+              entity_id: !input priz
+      - conditions:
+          - condition: trigger
+            id: dolu
+        sequence:
+          - action: switch.turn_off
+            target:
+              entity_id: !input priz
+      - conditions:
+          - condition: trigger
+            id: baslangic
+          - condition: template
+            value_template: "{{ states(pil) | is_number }}"
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ states(pil) | float < alt }}"
+            then:
+              - action: switch.turn_on
+                target:
+                  entity_id: !input priz
+            else:
+              - if:
+                  - condition: template
+                    value_template: "{{ states(pil) | float >= ust }}"
+                then:
+                  - action: switch.turn_off
+                    target:
+                      entity_id: !input priz
