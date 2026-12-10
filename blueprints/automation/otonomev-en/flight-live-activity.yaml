@@ -1,21 +1,24 @@
 blueprint:
-  name: Flight tracker on your lock screen (Live Activity / Live Update)
+  name: Flight on your lock screen (Live Activity / Live Update)
   description: >-
-    Type any flight number (for example TK1, LH1301, BA432) into a text field on your dashboard and a live
-    notification starts on the phones you choose: iPhone Live Activity (lock screen and Dynamic Island) and
-    Android 16 Live Update. It shows the route, a progress bar, altitude, speed and the estimated landing
-    time, updates while the aircraft flies, and ends when it lands or when you clear the field.
-    Requires: the Flightradar24 custom integration (HACS, AlexandrErohin/home-assistant-flightradar24),
-    an input_text helper, Home Assistant 2026.7 or later and the Companion app (iOS 17.2+ with Live
-    Activities enabled, which is still beta; Android 16+ for Live Updates, older Android shows a normal
-    updating notification). iOS ends a Live Activity after 8 hours at the latest.
+    Type a flight number into a text field on your dashboard and a live notification starts on the phones
+    you choose: iPhone Live Activity (lock screen and Dynamic Island) and Android 16 Live Update. It shows
+    the route, a progress bar, the expected landing time and, if your source provides them, altitude and
+    speed. It updates while the flight is in the air and ends when the flight has landed or when you clear
+    the field.
+    Data source independent: you pick the sensors that hold the departure time, the arrival time and
+    (optionally) the flight status, altitude and speed, from any flight data integration you use. If your
+    source needs to be told which flight to follow, add that step under "When the flight number changes".
+    Requires Home Assistant 2026.7 or later and the Companion app (iOS 17.2+ with Live Activities enabled,
+    still beta; Android 16+ for Live Updates, older Android shows a normal updating notification). iOS ends
+    a Live Activity after 8 hours at the latest.
     Guide and troubleshooting: https://otonomev.com/en/automations/flight-live-activity/
   domain: automation
   source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/flight-live-activity.yaml
   input:
     flight_field:
       name: Flight number field
-      description: An input_text helper you put on your dashboard. Type a flight number to start, clear it to stop.
+      description: An input_text helper on your dashboard. Type a flight number to start, clear it to stop.
       selector:
         entity:
           filter:
@@ -28,20 +31,68 @@ blueprint:
           multiple: true
           filter:
             - integration: mobile_app
-    add_to_track:
-      name: Flightradar24 "Add to track" entity
-      default: text.flightradar24_add_to_track
-      selector:
-        entity:
-          filter:
-            - domain: text
-    tracked_sensor:
-      name: Flightradar24 "Additional tracked" sensor
-      default: sensor.flightradar24_additional_tracked
+    departure_sensor:
+      name: Departure time
+      description: A timestamp sensor with the (actual or expected) departure time of the flight.
       selector:
         entity:
           filter:
             - domain: sensor
+              device_class: timestamp
+    arrival_sensor:
+      name: Arrival time
+      description: A timestamp sensor with the expected arrival time of the flight.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: timestamp
+    status_entity:
+      name: Flight status (optional)
+      description: >-
+        A sensor whose state is the flight status. Without it, the flight counts as landed when the
+        arrival time has passed.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    landed_states:
+      name: Status values that mean "landed"
+      description: Comma-separated, as your status sensor writes them.
+      default: "landed, arrived"
+      selector:
+        text: {}
+    altitude_sensor:
+      name: Altitude (optional)
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    speed_sensor:
+      name: Speed (optional)
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    route_text:
+      name: Route label (optional)
+      description: >-
+        Text shown before the details, for example "IST → LHR". Templates are allowed, so you can read it
+        from your source, e.g. {{ states('sensor.my_flight_route') }}.
+      default: ""
+      selector:
+        text: {}
+    on_flight_change:
+      name: When the flight number changes
+      description: >-
+        Optional actions that tell your data source which flight to follow. The new number is available
+        as {{ flight_number }}.
+      default: []
+      selector:
+        action: {}
     update_minutes:
       name: Minimum minutes between updates
       description: Keeps phone push updates within Apple and Google limits. 3 minutes suits most flights.
@@ -53,7 +104,7 @@ blueprint:
           unit_of_measurement: min
     show_countdown:
       name: Show a countdown to landing
-      description: On iPhone the countdown replaces the altitude and speed line on the lock screen.
+      description: On iPhone the countdown replaces the details line on the lock screen.
       default: true
       selector:
         boolean: {}
@@ -67,64 +118,87 @@ mode: queued
 max: 5
 max_exceeded: silent
 
+trigger_variables:
+  t_status: !input status_entity
+  t_arrival: !input arrival_sensor
+  t_landed_states: !input landed_states
+
 triggers:
   - trigger: state
     entity_id: !input flight_field
     id: field
   - trigger: state
-    entity_id: !input tracked_sensor
-    attribute: flights
+    entity_id:
+      - !input departure_sensor
+      - !input arrival_sensor
     id: update
+  - trigger: time_pattern
+    minutes: "/1"
+    id: update
+  - trigger: template
+    id: landed
+    value_template: >-
+      {% set landed_list = t_landed_states.split(',') | map('trim') | map('lower') | list %}
+      {% if t_status %}
+        {{ states(t_status) | lower in landed_list }}
+      {% else %}
+        {{ as_timestamp(states(t_arrival), 0) > 0 and now().timestamp() > as_timestamp(states(t_arrival), 0) }}
+      {% endif %}
 
 variables:
   flight_field: !input flight_field
   phones: !input phones
-  add_to_track: !input add_to_track
-  tracked_sensor: !input tracked_sensor
+  departure_sensor: !input departure_sensor
+  arrival_sensor: !input arrival_sensor
+  status_entity: !input status_entity
+  altitude_sensor: !input altitude_sensor
+  speed_sensor: !input speed_sensor
+  route_text: !input route_text
   update_minutes: !input update_minutes
   show_countdown: !input show_countdown
   clear_on_landing: !input clear_on_landing
   services: >-
     {{ phones | map('device_attr', 'name') | map('slugify')
        | map('regex_replace', '^', 'notify.mobile_app_') | list }}
-  flight_no: >-
+  flight_number: >-
     {% set s = states(flight_field) %}
     {{ '' if s in ['unknown', 'unavailable', 'none', ''] else s | upper | replace(' ', '') }}
-  tag: "{{ 'flight_' ~ (flight_no | lower if flight_no else 'none') }}"
-  flight: >-
-    {% set fl = state_attr(tracked_sensor, 'flights') or [] %}
-    {% set m = (fl | selectattr('flight_number', 'eq', flight_no) | list)
-             + (fl | selectattr('callsign', 'eq', flight_no) | list) %}
-    {{ m[0] if flight_no and m | count > 0 else {} }}
-  ts_dep: >-
-    {% set d = flight.get('time_real_departure') or flight.get('time_estimated_departure')
-               or flight.get('time_scheduled_departure') %}
-    {{ (d if d is number else as_timestamp(d, 0)) if d else 0 }}
-  ts_arr: >-
-    {% set a = flight.get('time_estimated_arrival') or flight.get('time_scheduled_arrival') %}
-    {{ (a if a is number else as_timestamp(a, 0)) if a else 0 }}
-  departed: "{{ flight.get('time_real_departure') not in [none, '', 0] }}"
-  landed: >-
-    {{ flight.get('time_real_arrival') not in [none, '', 0]
-       or (departed and flight.get('on_ground') == 1) }}
+  tag: "{{ 'flight_' ~ (flight_number | lower if flight_number else 'none') }}"
+  ts_dep: "{{ as_timestamp(states(departure_sensor), 0) }}"
+  ts_arr: "{{ as_timestamp(states(arrival_sensor), 0) }}"
+  departed: "{{ ts_dep > 0 and now().timestamp() >= ts_dep }}"
   progress: >-
-    {% if ts_dep > 0 and ts_arr > ts_dep and departed %}
+    {% if departed and ts_arr > ts_dep %}
       {{ [[((now().timestamp() - ts_dep) / (ts_arr - ts_dep) * 100) | int, 0] | max, 99] | min }}
     {% else %}0{% endif %}
-  route: >-
-    {{ flight.get('airport_origin_code_iata') or '?' }} → {{ flight.get('airport_destination_code_iata') or '?' }}
+  extras: >-
+    {% set p = [] %}
+    {% if altitude_sensor and states(altitude_sensor) not in ['unknown', 'unavailable'] %}
+      {% set p = p + [states(altitude_sensor) ~ ' ' ~ (state_attr(altitude_sensor, 'unit_of_measurement') or '')] %}
+    {% endif %}
+    {% if speed_sensor and states(speed_sensor) not in ['unknown', 'unavailable'] %}
+      {% set p = p + [states(speed_sensor) ~ ' ' ~ (state_attr(speed_sensor, 'unit_of_measurement') or '')] %}
+    {% endif %}
+    {{ p | map('trim') | join(' · ') }}
   detail: >-
-    {% if departed and not landed %}
-      {{ route }} · {{ flight.get('altitude', 0) | int }} ft · {{ flight.get('ground_speed', 0) | int }} kt
-    {% else %}{{ route }} · waiting for departure{% endif %}
+    {% set parts = [route_text | trim] if route_text | trim else [] %}
+    {% if departed %}{% set parts = parts + ([extras] if extras else ['in the air']) %}
+    {% else %}{% set parts = parts + ['waiting for departure'] %}{% endif %}
+    {{ parts | join(' · ') }}
+  landed_now: >-
+    {% set l = t_landed_states.split(',') | map('trim') | map('lower') | list %}
+    {% if status_entity %}{{ states(status_entity) | lower in l }}
+    {% else %}{{ ts_arr > 0 and now().timestamp() > ts_arr }}{% endif %}
   eta: "{{ ts_arr | timestamp_custom('%H:%M') if ts_arr > 0 else '--:--' }}"
 
 conditions:
+  # Only while a flight number is set (except when the field changes).
+  - condition: template
+    value_template: "{{ trigger.id == 'field' or flight_number != '' }}"
   # Throttle: a failed top-level condition does not update last_triggered.
   - condition: template
     value_template: >-
-      {{ trigger.id == 'field' or landed
-         or this.attributes.last_triggered is none
+      {{ trigger.id in ['field', 'landed'] or this.attributes.last_triggered is none
          or (now() - this.attributes.last_triggered).total_seconds() > update_minutes * 60 }}
 
 actions:
@@ -134,7 +208,7 @@ actions:
           - condition: trigger
             id: field
           - condition: template
-            value_template: "{{ flight_no == '' }}"
+            value_template: "{{ flight_number == '' }}"
           - condition: template
             value_template: >-
               {{ trigger.from_state is not none
@@ -148,10 +222,12 @@ actions:
                     message: clear_notification
                     data:
                       tag: "{{ 'flight_' ~ (trigger.from_state.state | lower | replace(' ', '')) }}"
-      # New flight number: ask Flightradar24 to track it and start the live notification.
+      # New flight number: close any previous activity, tell the source, start the live notification.
       - conditions:
           - condition: trigger
             id: field
+          - condition: template
+            value_template: "{{ flight_number != '' }}"
         sequence:
           - if:
               - condition: template
@@ -159,14 +235,6 @@ actions:
                   {{ trigger.from_state is not none
                      and trigger.from_state.state not in ['', 'unknown', 'unavailable'] }}
             then:
-              # Only once, at the moment of landing.
-              - condition: template
-                value_template: >-
-                  {% set prev = ((trigger.from_state.attributes.flights if trigger.from_state else none) or [])
-                     | selectattr('flight_number', 'eq', flight_no) | list %}
-                  {% set pf = prev[0] if prev | count > 0 else {} %}
-                  {{ not (pf.get('time_real_arrival') not in [none, '', 0]
-                          or (pf.get('time_real_departure') not in [none, '', 0] and pf.get('on_ground') == 1)) }}
               - repeat:
                   for_each: "{{ services }}"
                   sequence:
@@ -175,70 +243,94 @@ actions:
                         message: clear_notification
                         data:
                           tag: "{{ 'flight_' ~ (trigger.from_state.state | lower | replace(' ', '')) }}"
-          - action: text.set_value
-            target:
-              entity_id: "{{ add_to_track }}"
-            data:
-              value: "{{ flight_no }}"
+          - choose: []
+            default: !input on_flight_change
           - repeat:
               for_each: "{{ services }}"
               sequence:
                 - action: "{{ repeat.item }}"
                   data:
-                    title: "✈ {{ flight_no }}"
-                    message: "Looking up {{ flight_no }}…"
+                    title: "✈ {{ flight_number }}"
+                    message: "Following {{ flight_number }}…"
                     data:
                       tag: "{{ tag }}"
                       live_update: true
                       progress: 0
                       progress_max: 100
                       alert_once: true
-      # Flightradar24 updated: refresh or finish, at most once every few minutes.
+      # Landed (fires once, when the status or the arrival time says so).
+      - conditions:
+          - condition: trigger
+            id: landed
+        sequence:
+          - repeat:
+              for_each: "{{ services }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    message: clear_notification
+                    data:
+                      tag: "{{ tag }}"
+                - action: "{{ repeat.item }}"
+                  data:
+                    title: "✈ {{ flight_number }} landed"
+                    message: "{{ (route_text | trim ~ ' · ') if route_text | trim else '' }}Landed."
+          - if:
+              - condition: template
+                value_template: "{{ clear_on_landing }}"
+            then:
+              - action: input_text.set_value
+                target:
+                  entity_id: "{{ flight_field }}"
+                data:
+                  value: ""
+      # Already landed but the landing moment was missed (e.g. the status was already "landed" when the
+      # number was entered): end the live notification quietly, without a second "landed" message.
+      - conditions:
+          - condition: trigger
+            id: update
+          # Give the data source 10 minutes to switch to the new flight before trusting a "landed" status.
+          - condition: template
+            value_template: >-
+              {{ landed_now and (now() - states[flight_field].last_changed).total_seconds() > 600 }}
+        sequence:
+          - repeat:
+              for_each: "{{ services }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    message: clear_notification
+                    data:
+                      tag: "{{ tag }}"
+          - if:
+              - condition: template
+                value_template: "{{ clear_on_landing }}"
+            then:
+              - action: input_text.set_value
+                target:
+                  entity_id: "{{ flight_field }}"
+                data:
+                  value: ""
+      # Regular update.
       - conditions:
           - condition: trigger
             id: update
           - condition: template
-            value_template: "{{ flight_no != '' and flight != {} }}"
+            value_template: "{{ ts_arr > 0 and not landed_now }}"
         sequence:
-          - if:
-              - condition: template
-                value_template: "{{ landed }}"
-            then:
-              - repeat:
-                  for_each: "{{ services }}"
-                  sequence:
-                    - action: "{{ repeat.item }}"
-                      data:
-                        message: clear_notification
-                        data:
-                          tag: "{{ tag }}"
-                    - action: "{{ repeat.item }}"
-                      data:
-                        title: "✈ {{ flight_no }} landed"
-                        message: "{{ route }} · landed."
-              - if:
-                  - condition: template
-                    value_template: "{{ clear_on_landing }}"
-                then:
-                  - action: input_text.set_value
-                    target:
-                      entity_id: "{{ flight_field }}"
+          - repeat:
+              for_each: "{{ services }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    title: "✈ {{ flight_number }}"
+                    message: "{{ detail }}"
                     data:
-                      value: ""
-            else:
-              - repeat:
-                  for_each: "{{ services }}"
-                  sequence:
-                    - action: "{{ repeat.item }}"
-                      data:
-                        title: "✈ {{ flight_no }}"
-                        message: "{{ detail }}"
-                        data:
-                          tag: "{{ tag }}"
-                          live_update: true
-                          critical_text: "Lands {{ eta }}"
-                          progress: "{{ progress }}"
-                          progress_max: 100
-                          alert_once: true
-                          chronometer: "{{ show_countdown and departed and ts_arr > 0 }}"
-                          when: "{{ ts_arr | int if ts_arr > 0 else 0 }}"
+                      tag: "{{ tag }}"
+                      live_update: true
+                      critical_text: "Lands {{ eta }}"
+                      progress: "{{ progress }}"
+                      progress_max: 100
+                      alert_once: true
+                      chronometer: "{{ show_countdown and departed }}"
+                      when: "{{ ts_arr | int }}"
