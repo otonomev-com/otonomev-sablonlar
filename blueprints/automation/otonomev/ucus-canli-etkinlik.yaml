@@ -279,7 +279,12 @@ variables:
         {% set data = dict(data, progress=([[((now_ts - dep) / (arr - dep) * 100) | round(0) | int, 1] | max, 99] | min)
                                           if dep > 0 and arr > dep else 1, progress_max=100) %}
       {% endif %}
-      {% if timer %}{% set data = dict(data, chronometer=true, when=arr | int, when_relative=false) %}{% endif %}
+      {# Countdown: a ticking timer to the landing time and a bar that fills on its own from take-off to landing
+         (timer_start), so the card moves between updates too. The fixed progress bar is left out then. #}
+      {% if timer %}
+        {% set data = dict(base, chronometer=true, when=arr | int, when_relative=false,
+                           timer_start=(dep | int) if 0 < dep < arr else (now_ts - 60), progress_bar_direction='increasing') %}
+      {% endif %}
       {% set real_late = ((arr_real - arr_sch) / 60) | round(0) | int if arr_real > 0 and arr_sch > 0 else none %}
       {% set lmsg = 'İndi ' ~ hm(arr_real if arr_real > 0 else now_ts) ~ ((' · Terminal ' ~ term) if term else '') ~ (
                     ('\n' ~ (real_late ~ ' dk geç' if real_late >= 5 else ((0 - real_late) ~ ' dk erken' if real_late <= -5 else 'Zamanında')))
