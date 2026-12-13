@@ -620,5 +620,23 @@ automation sablonlar:
         alanlar:
           - mutfak
 
+  - id: denetim_ucus_canli_etkinlik
+    alias: "Denetim: Uçuş canlı etkinlik"
+    use_blueprint:
+      path: otonomev/ucus-canli-etkinlik.yaml
+      input:
+        flight_field: input_text.ucus_no
+        phones:
+          - 0123456789abcdef0123456789abcdef
+
+  - id: denetim_en_flight_live_activity
+    alias: "Audit EN: Flight live activity"
+    use_blueprint:
+      path: otonomev-en/flight-live-activity.yaml
+      input:
+        flight_field: input_text.flight_number
+        phones:
+          - 0123456789abcdef0123456789abcdef
+
 automation duz: !include_dir_list otomasyonlar
 automation duz_en: !include_dir_list otomasyonlar-en
