@@ -143,8 +143,8 @@ variables:
   route: >-
     {{ flight.get('airport_origin_code_iata') or '?' }} → {{ flight.get('airport_destination_code_iata') or '?' }}
   head: >-
-    {{ flight_no ~ (' • ' ~ route if flight.get('airport_origin_code_iata')
-                    and flight.get('airport_destination_code_iata') else '') }}
+    {{ (route ~ ' • ' if flight.get('airport_origin_code_iata')
+        and flight.get('airport_destination_code_iata') else '') ~ flight_no }}
   eta: "{{ ts_arr | timestamp_custom('%H:%M') if ts_arr > 0 else '--:--' }}"
   remaining: >-
     {% set r = ((ts_arr - now().timestamp()) / 60) | int if ts_arr > 0 else -1 %}
@@ -169,7 +169,7 @@ variables:
       {% set alt = ((flight.get('altitude', 0) | float(0) / 100) | round(0) * 100) | int %}
       {% set spd = ((flight.get('ground_speed', 0) | float(0) / 5) | round(0) * 5) | int %}
       {% set line1 = (('{:,}'.format(alt)) ~ ' ft · ' ~ spd ~ ' kt') if alt > 0 and spd > 0 else 'In the air · no live position' %}
-      {{- line1 ~ '\n' ~ (remaining if remaining else 'Lands ' ~ eta) }}
+      {{- (remaining if remaining else 'Lands ' ~ eta) ~ '\n' ~ line1 }}
     {%- else %}
       {{- 'On the ground · waiting for departure' ~ ('\nScheduled departure ' ~ (ts_sched_dep | timestamp_custom('%H:%M')) if ts_sched_dep > 0 else '') }}
     {%- endif %}
