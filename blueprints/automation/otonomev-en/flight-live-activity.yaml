@@ -1,11 +1,14 @@
 blueprint:
   name: Flight tracker on your lock screen (Live Activity / Live Update)
   description: >-
-    Type any flight number (for example TK1, LH1301, BA432) into a text field on your dashboard and a live
-    notification starts on the phones you choose as soon as Flightradar24 finds the flight: iPhone Live Activity
-    (lock screen and Dynamic Island) and Android 16 Live Update. It shows the route, a progress bar, altitude,
-    speed, the estimated landing time and the time left, updates while the aircraft flies, shows "Landed" for
-    15 minutes after landing and then ends. Clearing the field ends it at any time.
+    Type one or more flight numbers (for example TK1, or TK1, LH1301 for several pickups) into a text field on your
+    dashboard and a live notification starts on the phones you choose as soon as Flightradar24 finds the flight:
+    iPhone Live Activity (lock screen and Dynamic Island) and Android 16 Live Update, one per flight. It shows the
+    route, the flight phase (taxiing, climbing, cruising, descending, on approach), altitude, speed, a progress bar,
+    the landing time with any delay, and a live countdown to landing. Routine updates are silent; the phone alerts
+    you only when a flight starts, takes off, its landing time moves, and when it lands. After landing it shows the
+    landing time, the arrival terminal and how early or late it was for 15 minutes, then ends. Tapping it opens the
+    flight on Flightradar24. Clearing the field ends everything at any time.
     Requires: the Flightradar24 community integration (HACS, AlexandrErohin/home-assistant-flightradar24; not an
     official Flightradar24 product, for personal use), an input_text helper, Home Assistant 2026.7 or later and the
     Companion app (iOS 17.2+ with Live Activities enabled, which is still beta; Android 16+ for Live Updates, older
@@ -21,7 +24,9 @@ blueprint:
   input:
     flight_field:
       name: Flight number field
-      description: An input_text helper you put on your dashboard. Type a flight number to start, clear it to stop.
+      description: >-
+        An input_text helper you put on your dashboard. Type a flight number to start, clear it to stop. Several
+        flights work too: separate them with commas (up to 4), each gets its own live notification.
       selector:
         entity:
           filter:
@@ -63,8 +68,10 @@ blueprint:
           filter:
             - domain: sensor
     update_minutes:
-      name: Minimum minutes between updates
-      description: Keeps phone push updates within Apple and Google limits. 3 minutes suits most flights.
+      name: Minutes between routine updates
+      description: >-
+        Keeps phone push updates within Apple and Google limits. 3 minutes suits most flights; take-off, landing time
+        changes and landing are always sent at once.
       default: 3
       selector:
         number:
@@ -73,13 +80,50 @@ blueprint:
           unit_of_measurement: min
     clear_on_landing:
       name: Clear the field after landing
-      description: When on, the field is cleared 15 minutes after landing so it is ready for the next flight.
+      description: >-
+        When on, a landed flight is removed from the field 15 minutes after landing (other flights in the field stay),
+        so it is ready for the next one.
       default: true
       selector:
         boolean: {}
+    countdown:
+      name: Live countdown to landing
+      description: >-
+        A timer that ticks down to the landing time on the phone between updates. On iPhone the timer takes the place
+        of the text lines while it runs (an Apple layout rule), so "Last hour" keeps the phase, altitude and speed
+        until the final hour.
+      default: last_hour
+      selector:
+        select:
+          options:
+            - label: "Off"
+              value: "off"
+            - label: Last hour of the flight
+              value: last_hour
+            - label: Whole flight
+              value: whole_flight
+    delay_alert_minutes:
+      name: Alert when the landing time moves by
+      description: >-
+        The phone alerts you each time the expected landing time moves by this many more minutes against the schedule
+        (later or earlier). 0 turns these alerts off.
+      default: 10
+      selector:
+        number:
+          min: 0
+          max: 60
+          unit_of_measurement: min
+    tap_url:
+      name: Tapping opens (optional)
+      description: >-
+        Leave empty to open the flight on Flightradar24. Or enter a dashboard path such as /lovelace/flights to open
+        Home Assistant instead.
+      default: ""
+      selector:
+        text: {}
 
 mode: parallel
-max: 10
+max: 20
 max_exceeded: silent
 
 triggers:
@@ -99,157 +143,199 @@ variables:
   tracked_sensor: !input tracked_sensor
   update_minutes: !input update_minutes
   clear_on_landing: !input clear_on_landing
+  countdown: !input countdown
+  delay_alert_minutes: !input delay_alert_minutes
+  tap_url: !input tap_url
   services: >-
     {{ phones | map('device_attr', 'name') | map('slugify')
        | map('regex_replace', '^', 'notify.mobile_app_') | list }}
-  flight_no: >-
+  # Flight numbers in the field: "TK 0001, lh1301" becomes ['TK1', 'LH1301'] (at most 4, no repeats).
+  typed: >-
     {% set s = states(flight_field) %}
-    {% set s = '' if s in ['unknown', 'unavailable', 'none', ''] else s | upper | replace(' ', '') | replace('-', '') %}
-    {{ s | regex_replace('^([A-Z0-9]{2}|[A-Z]{3})0+([0-9])', '\\1\\2') }}
-  tag: "{{ 'flight_' ~ (flight_no | lower if flight_no else 'none') }}"
-  prev_no: >-
-    {% set s = trigger.from_state.state if trigger.id == 'field' and trigger.from_state else '' %}
-    {% set s = '' if s in ['unknown', 'unavailable', 'none', ''] else s | upper | replace(' ', '') | replace('-', '') %}
-    {{ s | regex_replace('^([A-Z0-9]{2}|[A-Z]{3})0+([0-9])', '\\1\\2') }}
-  flight: >-
-    {% set fl = state_attr(tracked_sensor, 'flights') or [] %}
-    {% set m = (fl | selectattr('flight_number', 'eq', flight_no) | list)
-             + (fl | selectattr('callsign', 'eq', flight_no) | list) %}
-    {# A flight can appear twice (scheduled and live): prefer the live entry, then one with a position. #}
-    {% set live = m | selectattr('tracked_type', 'eq', 'live') | list %}
-    {% set pos = m | selectattr('altitude', 'number') | selectattr('altitude', 'gt', 0) | list %}
-    {{ (live[0] if live | count > 0 else (pos[0] if pos | count > 0 else m[0])) if flight_no and m | count > 0 else {} }}
-  ts_dep: >-
-    {% set d = flight.get('time_real_departure') or flight.get('time_estimated_departure')
-               or flight.get('time_scheduled_departure') %}
-    {{ (d if d is number else as_timestamp(d, 0)) if d else 0 }}
-  ts_sched_dep: >-
-    {% set d = flight.get('time_estimated_departure') or flight.get('time_scheduled_departure') %}
-    {{ (d if d is number else as_timestamp(d, 0)) if d else 0 }}
-  ts_arr: >-
-    {% set a = flight.get('time_estimated_arrival') or flight.get('time_scheduled_arrival') %}
-    {{ (a if a is number else as_timestamp(a, 0)) if a else 0 }}
-  ts_real_arr: >-
-    {% set a = flight.get('time_real_arrival') %}
-    {{ (a if a is number else as_timestamp(a, 0)) if a else 0 }}
-  departed: "{{ flight.get('time_real_departure') not in [none, '', 0] }}"
-  landed: >-
-    {{ flight.get('time_real_arrival') not in [none, '', 0]
-       or (departed and flight.get('on_ground') == 1) }}
-  progress: >-
-    {% if ts_dep > 0 and ts_arr > ts_dep and departed %}
-      {{ [[((now().timestamp() - ts_dep) / (ts_arr - ts_dep) * 100) | round(0) | int, 1] | max, 99] | min }}
-    {% else %}0{% endif %}
-  route: >-
-    {{ flight.get('airport_origin_code_iata') or '?' }} → {{ flight.get('airport_destination_code_iata') or '?' }}
-  head: >-
-    {{ (route ~ ' • ' if flight.get('airport_origin_code_iata')
-        and flight.get('airport_destination_code_iata') else '') ~ flight_no }}
-  eta: "{{ ts_arr | timestamp_custom('%H:%M') if ts_arr > 0 else '--:--' }}"
-  remaining: >-
-    {% set r = ((ts_arr - now().timestamp()) / 60) | int if ts_arr > 0 else -1 %}
-    {% if r < 0 %}{% elif r < 1 %}landing soon{% elif r < 60 %}{{ r }} min left
-    {% elif r % 60 == 0 %}{{ r // 60 }} h left{% else %}{{ r // 60 }} h {{ r % 60 }} min left{% endif %}
-  # OtonomPanel colours: card #201F1D, text #EBE5DA, accent (in the air) #D99B52, calm green (landed) #7A9A86.
-  look:
-    notification_icon: mdi:airplane
-    notification_icon_color: "#D99B52"
-    progress_bar_color: "#D99B52"
-    background_color: "#201F1D"
-    text_color: "#EBE5DA"
-  payload: >-
-    {% set base = dict(look, tag=tag, live_update=true, alert_once=true) %}
-    {% if departed and not landed %}
-      {{ dict(base, progress=progress | int, progress_max=100, critical_text=eta) }}
-    {% else %}
-      {{ dict(base, critical_text=(ts_sched_dep | timestamp_custom('%H:%M') if ts_sched_dep > 0 else '--:--')) }}
-    {% endif %}
-  msg: >-
-    {% if departed and not landed %}
-      {% set alt = ((flight.get('altitude', 0) | float(0) / 100) | round(0) * 100) | int %}
-      {% set spd = ((flight.get('ground_speed', 0) | float(0) / 5) | round(0) * 5) | int %}
-      {% set line1 = (('{:,}'.format(alt)) ~ ' ft · ' ~ spd ~ ' kt') if alt > 0 and spd > 0 else 'In the air · no live position' %}
-      {{- (remaining if remaining else 'Lands ' ~ eta) ~ '\n' ~ line1 }}
-    {%- else %}
-      {{- 'On the ground · waiting for departure' ~ ('\nScheduled departure ' ~ (ts_sched_dep | timestamp_custom('%H:%M')) if ts_sched_dep > 0 else '') }}
-    {%- endif %}
+    {% set s = '' if s in ['unknown', 'unavailable', 'none'] else s | upper %}
+    {% set ns = namespace(l=[]) %}
+    {% for p in s.replace(';', ',').replace('/', ',').split(',') %}
+      {% set p = p | replace(' ', '') | replace('-', '') | regex_replace('^([A-Z0-9]{2}|[A-Z]{3})0+([0-9])', '\\1\\2') %}
+      {% if p != '' and p not in ns.l and ns.l | count < 4 %}{% set ns.l = ns.l + [p] %}{% endif %}
+    {% endfor %}
+    {{ ns.l }}
+  prev_typed: >-
+    {# At start-up the field comes back from nothing or "unavailable": that is not a change, so nothing restarts. #}
+    {% set fs = trigger.from_state.state if trigger.id == 'field' and trigger.from_state else none %}
+    {% set s = states(flight_field) if trigger.id == 'field' and fs in [none, 'unavailable'] else (fs or '') %}
+    {% set s = '' if s in ['unknown', 'unavailable', 'none'] else s | upper %}
+    {% set ns = namespace(l=[]) %}
+    {% for p in s.replace(';', ',').replace('/', ',').split(',') %}
+      {% set p = p | replace(' ', '') | replace('-', '') | regex_replace('^([A-Z0-9]{2}|[A-Z]{3})0+([0-9])', '\\1\\2') %}
+      {% if p != '' and p not in ns.l and ns.l | count < 4 %}{% set ns.l = ns.l + [p] %}{% endif %}
+    {% endfor %}
+    {{ ns.l }}
+  added: "{{ typed | reject('in', prev_typed) | list }}"
+  removed: "{{ prev_typed | reject('in', typed) | list }}"
+  now_ts: "{{ now().timestamp() | int }}"
+  # Routine updates: the first Flightradar24 refresh in each new window of update_minutes is sent, the rest are skipped.
+  has_prev: >-
+    {{ trigger.id == 'update' and trigger.from_state is not none
+       and trigger.from_state.state not in ['unknown', 'unavailable'] }}
+  new_window: >-
+    {% set step = [update_minutes | int(3), 1] | max * 60 %}
+    {% set last = as_timestamp(trigger.from_state.last_updated, 0) | int if has_prev else 0 %}
+    {{ last == 0 or (now_ts // step) != (last // step) }}
+  # Everything about each typed flight, worked out once: what to show and whether something happened since the last refresh.
+  snap: >-
+    {% macro t(x) %}{{ (x if x is number else as_timestamp(x, 0)) if x not in [none, '', 0] else 0 }}{% endmacro %}
+    {% macro hm(x) %}{{ x | timestamp_custom('%H:%M') if x > 0 else '--:--' }}{% endmacro %}
+    {% set cur_all = state_attr(tracked_sensor, 'flights') or [] %}
+    {% set prv_all = (trigger.from_state.attributes.flights if has_prev else none) or [] %}
+    {% set labels = {'waiting': 'On the ground', 'scheduled': 'Scheduled', 'taxiing': 'Taxiing', 'climbing': 'Climbing',
+                     'cruising': 'Cruising', 'descending': 'Descending', 'approach': 'On approach', 'landing': 'Landing',
+                     'in_air': 'In the air', 'landed': 'Landed'} %}
+    {% set icons = {'waiting': 'mdi:airplane-clock', 'scheduled': 'mdi:airplane-clock', 'taxiing': 'mdi:airplane',
+                    'climbing': 'mdi:airplane-takeoff', 'cruising': 'mdi:airplane', 'in_air': 'mdi:airplane',
+                    'descending': 'mdi:airplane-landing', 'approach': 'mdi:airplane-landing', 'landing': 'mdi:airplane-landing',
+                    'landed': 'mdi:airplane-landing'} %}
+    {% set step = (delay_alert_minutes | int(0)) * 60 %}
+    {% set ns = namespace(out=[]) %}
+    {% for no in typed %}
+      {% set m = (cur_all | selectattr('flight_number', 'eq', no) | list) + (cur_all | selectattr('callsign', 'eq', no) | list) %}
+      {% set lv = m | selectattr('tracked_type', 'eq', 'live') | list %}
+      {% set ps = m | selectattr('altitude', 'number') | selectattr('altitude', 'gt', 0) | list %}
+      {% set f = (lv[0] if lv | count > 0 else (ps[0] if ps | count > 0 else m[0])) if m | count > 0 else {} %}
+      {% set pm = (prv_all | selectattr('flight_number', 'eq', no) | list) + (prv_all | selectattr('callsign', 'eq', no) | list) %}
+      {% set plv = pm | selectattr('tracked_type', 'eq', 'live') | list %}
+      {% set pps = pm | selectattr('altitude', 'number') | selectattr('altitude', 'gt', 0) | list %}
+      {% set p = (plv[0] if plv | count > 0 else (pps[0] if pps | count > 0 else pm[0])) if pm | count > 0 else {} %}
+      {% set dep_real = t(f.get('time_real_departure')) | float(0) %}
+      {% set dep_sch = t(f.get('time_scheduled_departure')) | float(0) %}
+      {% set dep_est = t(f.get('time_estimated_departure')) | float(0) %}
+      {% set dep = dep_real if dep_real > 0 else (dep_est if dep_est > 0 else dep_sch) %}
+      {% set dep_show = dep_est if dep_est > 0 else dep_sch %}
+      {% set arr_real = t(f.get('time_real_arrival')) | float(0) %}
+      {% set arr_sch = t(f.get('time_scheduled_arrival')) | float(0) %}
+      {% set arr_est = t(f.get('time_estimated_arrival')) | float(0) %}
+      {% set arr = arr_est if arr_est > 0 else arr_sch %}
+      {% set departed = dep_real > 0 %}
+      {% set landed = arr_real > 0 or (departed and f.get('on_ground') == 1) %}
+      {% set p_departed = (t(p.get('time_real_departure')) | float(0)) > 0 %}
+      {% set p_landed = (t(p.get('time_real_arrival')) | float(0)) > 0 or (p_departed and p.get('on_ground') == 1) %}
+      {% set p_arr_est = t(p.get('time_estimated_arrival')) | float(0) %}
+      {% set p_arr = p_arr_est if p_arr_est > 0 else (t(p.get('time_scheduled_arrival')) | float(0)) %}
+      {% set alt = ((f.get('altitude', 0) | float(0) / 100) | round(0) * 100) | int %}
+      {% set spd = ((f.get('ground_speed', 0) | float(0) / 5) | round(0) * 5) | int %}
+      {% set vs = f.get('vertical_speed', 0) | float(0) %}
+      {% set left = ((arr - now_ts) / 60) | int if arr > 0 else -1 %}
+      {% if landed %}{% set phase = 'landed' %}
+      {% elif departed %}
+        {% if alt > 0 and alt < 1500 and vs <= 0 and 0 <= left <= 10 %}{% set phase = 'landing' %}
+        {% elif vs >= 300 %}{% set phase = 'climbing' %}
+        {% elif vs <= -300 %}{% set phase = 'approach' if alt < 10000 else 'descending' %}
+        {% elif alt >= 10000 %}{% set phase = 'cruising' %}
+        {% else %}{% set phase = 'in_air' %}{% endif %}
+      {% elif f.get('on_ground') == 1 and spd >= 5 %}{% set phase = 'taxiing' %}
+      {% elif f.get('tracked_type') == 'live' %}{% set phase = 'waiting' %}
+      {% else %}{% set phase = 'scheduled' %}{% endif %}
+      {% set late = ((arr - arr_sch) / 60) | round(0) | int if arr > 0 and arr_sch > 0 else 0 %}
+      {% set late_txt = (' (+' ~ late ~ ')') if late >= 5 else ((' (-' ~ (0 - late) ~ ')') if late <= -5 else '') %}
+      {% set dep_late = ((dep_show - dep_sch) / 60) | round(0) | int if dep_show > 0 and dep_sch > 0 else 0 %}
+      {% set dep_late_txt = (' (+' ~ dep_late ~ ')') if dep_late >= 5 else '' %}
+      {% if left < 0 %}{% set rem = '' %}
+      {% elif left < 1 %}{% set rem = 'landing soon' %}
+      {% elif left < 60 %}{% set rem = left ~ ' min left' %}
+      {% elif left % 60 == 0 %}{% set rem = (left // 60) ~ ' h left' %}
+      {% else %}{% set rem = (left // 60) ~ ' h ' ~ (left % 60) ~ ' min left' %}{% endif %}
+      {% set o = f.get('airport_origin_code_iata') %}
+      {% set d = f.get('airport_destination_code_iata') %}
+      {% set head = ((o ~ ' → ' ~ d ~ ' • ') if o and d else '') ~ no %}
+      {% set airline = f.get('airline_short') or f.get('airline') or '' %}
+      {% set term = f.get('airport_destination_terminal') or '' %}
+      {% if departed and not landed %}
+        {% set l1 = ((rem ~ ' · lands ') if rem else 'Lands ') ~ hm(arr) ~ late_txt %}
+        {% set altx = '{:,}'.format(alt) %}
+        {% set l2 = labels[phase] ~ ((' · ' ~ altx ~ ' ft · ' ~ spd ~ ' kt') if alt > 0 and spd > 0 else ' · no live position') %}
+        {% set crit = hm(arr) %}
+      {% else %}
+        {% set l1 = (('Departs ' ~ hm(dep_show) ~ dep_late_txt ~ ' · ') if dep_show > 0 else '') ~ labels[phase] %}
+        {% set l2 = (('Lands ' ~ hm(arr) ~ late_txt) if arr > 0 else '') ~ ((' · ' if arr > 0 else '') ~ airline if airline else '') %}
+        {% set crit = hm(dep_show) %}
+      {% endif %}
+      {% set timer = departed and not landed and arr - now_ts > 90
+                     and (countdown == 'whole_flight' or (countdown == 'last_hour' and arr - now_ts <= 3600)) %}
+      {% set is_new = has_prev and f != {} and p == {} %}
+      {% set takeoff = departed and p != {} and not p_departed %}
+      {% set moved = step > 0 and p != {} and not landed and arr > 0 and p_arr > 0 and arr_sch > 0
+                     and (arr - p_arr) | abs >= 120 and ((arr - arr_sch) // step) != ((p_arr - arr_sch) // step) %}
+      {% set event = is_new or takeoff or moved %}
+      {# A flight seen for the first time already landed shows the landed card only if it landed recently; after a
+         restart or a sensor outage (no previous data) only a landing of the last 3 minutes counts, so no second card. #}
+      {% set landing_now = landed and ((p != {} and not p_landed)
+                                       or (p == {} and arr_real > 0 and now_ts - arr_real < (1200 if has_prev else 180))) %}
+      {% set url = tap_url if tap_url else 'https://www.flightradar24.com/data/flights/' ~ (no | lower) %}
+      {% set colour = '#D99B52' if departed else '#B8AE9C' %}
+      {% set base = dict(tag='flight_' ~ (no | lower), live_update=true, alert_once=not event, silent=not event,
+                         critical_text=crit, url=url, clickAction=url,
+                         relevance_score=(0.9 if departed and 0 <= left <= 60 else (0.7 if departed else 0.5)),
+                         notification_icon=icons[phase], notification_icon_color=colour, progress_bar_color=colour,
+                         background_color='#201F1D', text_color='#EBE5DA') %}
+      {% set data = base %}
+      {% if departed and not landed %}
+        {% set data = dict(data, progress=([[((now_ts - dep) / (arr - dep) * 100) | round(0) | int, 1] | max, 99] | min)
+                                          if dep > 0 and arr > dep else 1, progress_max=100) %}
+      {% endif %}
+      {% if timer %}{% set data = dict(data, chronometer=true, when=arr | int, when_relative=false) %}{% endif %}
+      {% set real_late = ((arr_real - arr_sch) / 60) | round(0) | int if arr_real > 0 and arr_sch > 0 else none %}
+      {% set lmsg = 'Landed ' ~ hm(arr_real if arr_real > 0 else now_ts) ~ ((' · Terminal ' ~ term) if term else '') ~ (
+                    ('\n' ~ (real_late ~ ' min late' if real_late >= 5 else ((0 - real_late) ~ ' min early' if real_late <= -5 else 'On time')))
+                    if real_late is not none else '') %}
+      {% set ldata = dict(base, alert_once=false, silent=false, progress=100, progress_max=100, critical_text='Landed',
+                          relevance_score=1.0, notification_icon='mdi:airplane-landing', notification_icon_color='#7A9A86',
+                          progress_bar_color='#7A9A86') %}
+      {% set ns.out = ns.out + [dict(no=no, tag='flight_' ~ (no | lower), found=(f != {}), landed=landed, landing_now=landing_now,
+                                     send=(f != {} and not landed and (event or new_window)), start=(f != {} and not landed),
+                                     head=head, msg=l1 ~ (('\n' ~ l2) if l2 else ''), data=data, lmsg=lmsg, ldata=ldata)] %}
+    {% endfor %}
+    {{ ns.out }}
 
 conditions:
-  # Throttle: a failed top-level condition does not update last_triggered.
-  # The first data for a flight and the moment of take-off always pass, so the phone never waits for them.
+  # Skip Flightradar24 refreshes with nothing to send, so the phone gets one routine update per window.
   - condition: template
     value_template: >-
-      {% set prev = ((trigger.from_state.attributes.flights
-                      if trigger.id == 'update' and trigger.from_state else none) or []) %}
-      {% set pm = (prev | selectattr('flight_number', 'eq', flight_no) | list)
-                + (prev | selectattr('callsign', 'eq', flight_no) | list) %}
-      {% set seen = pm | count > 0 %}
-      {% set was_departed = seen and pm[0].get('time_real_departure') not in [none, '', 0] %}
-      {{ trigger.id == 'field' or landed
-         or (flight != {} and not seen)
-         or (departed and not was_departed)
-         or this.attributes.last_triggered is none
-         or (now() - this.attributes.last_triggered).total_seconds() > update_minutes * 60 }}
+      {{ trigger.id == 'field'
+         or (snap | selectattr('send') | list | count > 0)
+         or (snap | selectattr('landing_now') | list | count > 0) }}
 
 actions:
   - choose:
-      # Field cleared: end the live notification on every phone.
+      # The field changed: end flights that were removed, start tracking the new ones.
       - conditions:
           - condition: trigger
             id: field
-          - condition: template
-            value_template: "{{ flight_no == '' and prev_no != '' }}"
         sequence:
           - repeat:
-              for_each: "{{ services }}"
+              for_each: "{{ removed }}"
               sequence:
-                - action: "{{ repeat.item }}"
-                  data:
-                    message: clear_notification
-                    data:
-                      tag: "{{ 'flight_' ~ (prev_no | lower) }}"
-          # Stop tracking it in Flightradar24 too, so the tracked list does not grow.
-          - if:
-              - condition: template
-                value_template: "{{ prev_no != '' and states(remove_from_track) not in ['unknown', 'unavailable'] }}"
-            then:
-              - action: text.set_value
-                continue_on_error: true
-                target:
-                  entity_id: "{{ remove_from_track }}"
-                data:
-                  value: "{{ prev_no }}"
-      # New flight number: ask Flightradar24 to track it. The live notification starts with the first data,
-      # because iOS keeps the title of a Live Activity fixed after it starts.
-      - conditions:
-          - condition: trigger
-            id: field
-          - condition: template
-            value_template: "{{ flight_no != '' }}"
-        sequence:
-          - if:
-              - condition: template
-                value_template: "{{ prev_no != '' and prev_no != flight_no }}"
-            then:
-              # Another flight was being followed: end its live notification first.
-              - repeat:
-                  for_each: "{{ services }}"
-                  sequence:
-                    - action: "{{ repeat.item }}"
-                      data:
-                        message: clear_notification
+                - variables:
+                    gone: "{{ repeat.item }}"
+                - repeat:
+                    for_each: "{{ services }}"
+                    sequence:
+                      - action: "{{ repeat.item }}"
                         data:
-                          tag: "{{ 'flight_' ~ (prev_no | lower) }}"
-              - if:
-                  - condition: template
-                    value_template: "{{ prev_no != '' and states(remove_from_track) not in ['unknown', 'unavailable'] }}"
-                then:
-                  - action: text.set_value
-                    continue_on_error: true
-                    target:
-                      entity_id: "{{ remove_from_track }}"
-                    data:
-                      value: "{{ prev_no }}"
+                          message: clear_notification
+                          data:
+                            tag: "{{ 'flight_' ~ (gone | lower) }}"
+                # Stop tracking it in Flightradar24 too, so the tracked list does not grow.
+                - if:
+                    - condition: template
+                      value_template: "{{ states(remove_from_track) != 'unavailable' }}"
+                  then:
+                    - action: text.set_value
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ remove_from_track }}"
+                      data:
+                        value: "{{ gone }}"
+          - condition: template
+            value_template: "{{ added | count > 0 }}"
           # The Flightradar24 sensor is often disabled after installing the integration: say so instead of staying silent.
           - if:
               - condition: template
@@ -265,105 +351,114 @@ actions:
                           The Flightradar24 “Additional tracked” sensor is disabled or unavailable. Enable it in the integration's entity list, reload
                           the integration, then type the flight number again.
               - stop: "Flightradar24 sensor is disabled or unavailable"
-          - action: text.set_value
-            target:
-              entity_id: "{{ add_to_track }}"
-            data:
-              value: "{{ flight_no }}"
-          # Flightradar24 already has data for this flight: start right away.
-          - if:
-              - condition: template
-                value_template: "{{ flight != {} and not landed }}"
-            then:
-              - repeat:
-                  for_each: "{{ services }}"
-                  sequence:
-                    - action: "{{ repeat.item }}"
-                      data:
-                        title: "{{ head }}"
-                        message: "{{ msg }}"
-                        data: "{{ payload }}"
-      # Flightradar24 updated: refresh, or show the landing and end 15 minutes later.
+          - repeat:
+              for_each: "{{ added }}"
+              sequence:
+                - action: text.set_value
+                  target:
+                    entity_id: "{{ add_to_track }}"
+                  data:
+                    value: "{{ repeat.item }}"
+                - delay:
+                    seconds: 2
+          # Flightradar24 already has data for a new flight: start it right away. The others start with their first
+          # data, because iOS keeps the title of a Live Activity fixed after it starts.
+          - repeat:
+              for_each: "{{ snap | selectattr('start') | selectattr('no', 'in', added) | list }}"
+              sequence:
+                - variables:
+                    item: "{{ repeat.item }}"
+                - repeat:
+                    for_each: "{{ services }}"
+                    sequence:
+                      - action: "{{ repeat.item }}"
+                        data:
+                          title: "{{ item.head }}"
+                          message: "{{ item.msg }}"
+                          data: "{{ dict(item.data, silent=false, alert_once=false) }}"
+      # Flightradar24 refreshed: update the flights in the air or waiting, then show landings and end them 15 minutes later.
       - conditions:
           - condition: trigger
             id: update
-          - condition: template
-            value_template: "{{ flight_no != '' and flight != {} }}"
         sequence:
+          - repeat:
+              for_each: "{{ snap | selectattr('send') | list }}"
+              sequence:
+                - variables:
+                    item: "{{ repeat.item }}"
+                - repeat:
+                    for_each: "{{ services }}"
+                    sequence:
+                      - action: "{{ repeat.item }}"
+                        data:
+                          title: "{{ item.head }}"
+                          message: "{{ item.msg }}"
+                          data: "{{ item.data }}"
+          - variables:
+              landings: "{{ snap | selectattr('landing_now') | list }}"
+          - condition: template
+            value_template: "{{ landings | count > 0 }}"
+          - repeat:
+              for_each: "{{ landings }}"
+              sequence:
+                - variables:
+                    item: "{{ repeat.item }}"
+                - repeat:
+                    for_each: "{{ services }}"
+                    sequence:
+                      - action: "{{ repeat.item }}"
+                        data:
+                          title: "{{ item.head }}"
+                          message: "{{ item.lmsg }}"
+                          data: "{{ item.ldata }}"
+          - delay:
+              minutes: 15
+          - repeat:
+              for_each: "{{ landings }}"
+              sequence:
+                - variables:
+                    item: "{{ repeat.item }}"
+                - repeat:
+                    for_each: "{{ services }}"
+                    sequence:
+                      - action: "{{ repeat.item }}"
+                        data:
+                          message: clear_notification
+                          data:
+                            tag: "{{ item.tag }}"
+          # Take the landed flights out of the field (the field change also stops their tracking). If the field is
+          # not cleared, or someone already changed it, stop tracking them here instead.
+          - variables:
+              landed_nos: "{{ landings | map(attribute='no') | list }}"
+              still_typed: >-
+                {% set s = states(flight_field) %}
+                {% set s = '' if s in ['unknown', 'unavailable', 'none'] else s | upper %}
+                {% set ns = namespace(l=[]) %}
+                {% for p in s.replace(';', ',').replace('/', ',').split(',') %}
+                  {% set p = p | replace(' ', '') | replace('-', '') | regex_replace('^([A-Z0-9]{2}|[A-Z]{3})0+([0-9])', '\\1\\2') %}
+                  {% if p != '' and p not in ns.l %}{% set ns.l = ns.l + [p] %}{% endif %}
+                {% endfor %}
+                {{ ns.l }}
           - if:
               - condition: template
-                value_template: "{{ landed }}"
+                value_template: "{{ clear_on_landing and (still_typed | select('in', landed_nos) | list | count > 0) }}"
             then:
-              # Only once, at the moment of landing: stop if the previous update already showed it landed.
-              - condition: template
-                value_template: >-
-                  {% set fl = ((trigger.from_state.attributes.flights if trigger.from_state else none) or []) %}
-                  {% set prev = (fl | selectattr('flight_number', 'eq', flight_no) | list)
-                              + (fl | selectattr('callsign', 'eq', flight_no) | list) %}
-                  {% set pf = prev[0] if prev | count > 0 else {} %}
-                  {{ not (pf.get('time_real_arrival') not in [none, '', 0]
-                          or (pf.get('time_real_departure') not in [none, '', 0] and pf.get('on_ground') == 1)) }}
-              - variables:
-                  landed_no: "{{ flight_no }}"
-                  landed_tag: "{{ tag }}"
-                  landed_at: "{{ (ts_real_arr if ts_real_arr > 0 else now().timestamp()) | timestamp_custom('%H:%M') }}"
-              - repeat:
-                  for_each: "{{ services }}"
-                  sequence:
-                    - action: "{{ repeat.item }}"
-                      data:
-                        title: "{{ head }}"
-                        message: "Landed · {{ landed_at }}"
-                        data: >-
-                          {{ dict(look, tag=landed_tag, live_update=true, alert_once=true, progress=100, progress_max=100,
-                                  critical_text='Landed', notification_icon='mdi:airplane-landing',
-                                  notification_icon_color='#7A9A86', progress_bar_color='#7A9A86') }}
-              - delay:
-                  minutes: 15
-              - repeat:
-                  for_each: "{{ services }}"
-                  sequence:
-                    - action: "{{ repeat.item }}"
-                      data:
-                        message: clear_notification
-                        data:
-                          tag: "{{ landed_tag }}"
-              # Clear the field only if nobody typed another flight in the meantime; otherwise just stop tracking this one.
-              - if:
-                  - condition: template
-                    value_template: >-
-                      {% set s = states(flight_field) | upper | replace(' ', '') | replace('-', '') %}
-                      {{ clear_on_landing and s | regex_replace('^([A-Z0-9]{2}|[A-Z]{3})0+([0-9])', '\\1\\2') == landed_no }}
-                then:
-                  # Clearing the field also removes the flight from Flightradar24 tracking (branch above).
-                  - action: input_text.set_value
-                    target:
-                      entity_id: "{{ flight_field }}"
-                    data:
-                      value: ""
-                else:
-                  - if:
-                      - condition: template
-                        value_template: "{{ landed_no != '' and states(remove_from_track) not in ['unknown', 'unavailable'] }}"
-                    then:
-                      - action: text.set_value
-                        continue_on_error: true
-                        target:
-                          entity_id: "{{ remove_from_track }}"
-                        data:
-                          value: "{{ landed_no }}"
+              - action: input_text.set_value
+                target:
+                  entity_id: "{{ flight_field }}"
+                data:
+                  value: "{{ still_typed | reject('in', landed_nos) | join(', ') }}"
             else:
               - repeat:
-                  for_each: "{{ services }}"
+                  for_each: "{{ landed_nos }}"
                   sequence:
-                    - action: "{{ repeat.item }}"
-                      data:
-                        title: "{{ head }}"
-                        message: "{{ msg }}"
-                        # iOS: routine updates are silent (no buzz); the first one, take-off and landing still alert.
-                        data: >-
-                          {% set fl = ((trigger.from_state.attributes.flights if trigger.from_state else none) or []) %}
-                          {% set pm = (fl | selectattr('flight_number', 'eq', flight_no) | list)
-                                    + (fl | selectattr('callsign', 'eq', flight_no) | list) %}
-                          {% set takeoff = departed and not (pm | count > 0 and pm[0].get('time_real_departure') not in [none, '', 0]) %}
-                          {{ payload if (pm | count == 0 or takeoff) else dict(payload, silent=true) }}
+                    - if:
+                        - condition: template
+                          value_template: "{{ states(remove_from_track) != 'unavailable' }}"
+                      then:
+                        - action: text.set_value
+                          continue_on_error: true
+                          target:
+                            entity_id: "{{ remove_from_track }}"
+                          data:
+                            value: "{{ repeat.item }}"
