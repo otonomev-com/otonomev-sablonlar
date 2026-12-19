@@ -1,0 +1,289 @@
+blueprint:
+  name: Show a running job on your phone's lock screen (Live Activity / Live Update)
+  description: >-
+    When a job starts (a timer, the washing machine, the robot vacuum, charging, the oven or any entity with a state),
+    a live notification starts on the phones you choose: a Live Activity on iPhone (lock screen and Dynamic Island),
+    a Live Update on Android 16. If the end time is known, a live countdown to the end appears; if a percentage is
+    known, a progress bar; and, if you like, one extra value (e.g. remaining time, temperature). Routine updates are
+    silent; the phone alerts only when the job starts and when it ends. When the job ends, a "Done" card stays for the
+    time you choose, then closes.
+    Requirements: Home Assistant 2026.7 or later and the Home Assistant app (iOS 17.2+ with Live Activities on, still
+    beta; Android 16+ for Live Update, a normal updating notification on older Android). iOS closes a Live Activity
+    after 8 hours at most.
+    Guide and troubleshooting: https://otonomev.com/en/automations/live-activity-for-any-job/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/live-activity-for-any-job.yaml
+  homeassistant:
+    min_version: "2026.7.0"
+  input:
+    job_entity:
+      name: Entity that shows the job
+      description: >-
+        The entity whose state shows whether the job is running: a timer, the washing machine's running sensor, a
+        vacuum, a charging switch and so on. When its state changes to one of the "job running" states below, the live
+        notification starts; when it leaves them, it ends. For a timer the end time is read automatically; when paused,
+        the notification says "Paused". Don't pick a remaining time or end time sensor here (its state is a time or a
+        number, so it never starts); pick the machine's running or programme state entity and put the remaining
+        time/end sensor in "End time" if it is a timestamp.
+      selector:
+        entity: {}
+    running_states:
+      name: '"Job running" states'
+      description: >-
+        The states in which the job counts as running. Type one if it is not in the list. For a timer "active" is
+        enough; "paused" counts as running automatically. Use the state's English code as shown in Developer tools →
+        States.
+      default: ["on", "active"]
+      selector:
+        select:
+          multiple: true
+          custom_value: true
+          options:
+            - "on"
+            - "active"
+            - "running"
+            - "cleaning"
+            - "charging"
+            - "heat"
+            - "playing"
+    phones:
+      name: Phones
+      description: Phones with the Home Assistant app where the live notification appears.
+      selector:
+        device:
+          multiple: true
+          filter:
+            - integration: mobile_app
+    title:
+      name: Title (optional)
+      description: >-
+        The notification title. Leave empty to use the entity's name. Space on the lock screen is tight; keep it short
+        (e.g. "Laundry"). The title does not change after the job starts.
+      default: ""
+      selector:
+        text: {}
+    icon:
+      name: Icon
+      description: The icon shown in the notification (on Android; on iPhone depending on the card layout).
+      default: mdi:progress-clock
+      selector:
+        icon: {}
+    end_entity:
+      name: End time (optional)
+      description: >-
+        An entity that shows when the job will end: a timestamp sensor (e.g. the washing machine's end time) or a
+        date/time helper (input_datetime). If you set it, the end time and a live countdown appear. Not needed for a
+        timer.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: timestamp
+            - domain: input_datetime
+    progress_entity:
+      name: Progress value (optional)
+      description: >-
+        An entity that gives how much of the job is done as a number (e.g. battery percentage, programme percentage).
+        If you set it, a progress bar appears.
+      default: ""
+      selector:
+        entity: {}
+    progress_max:
+      name: Full progress value
+      description: The job counts as complete when the progress value reaches this number. 100 for a percentage.
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100000
+          mode: box
+    detail_entity:
+      name: Extra value (optional)
+      description: >-
+        A value shown on the notification's second line (e.g. a remaining-time sensor, the oven temperature, the
+        programme name), with its unit.
+      default: ""
+      selector:
+        entity: {}
+    update_minutes:
+      name: Minutes between routine updates
+      description: >-
+        If you set a progress or extra value, the notification is updated silently at this interval. Apple and Google
+        throttle frequent updates; 2 minutes is enough for most jobs. The countdown also ticks on the phone between
+        updates.
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 30
+          unit_of_measurement: min
+    done_text:
+      name: Text when the job ends
+      description: The text shown in the notification when the job ends (e.g. "Laundry ready").
+      default: Done
+      selector:
+        text: {}
+    done_minutes:
+      name: How many minutes the "Done" card stays
+      description: Choose 0 to close the notification as soon as the job ends.
+      default: 5
+      selector:
+        number:
+          min: 0
+          max: 60
+          unit_of_measurement: min
+    tap_url:
+      name: What opens on tap (optional)
+      description: Type a dashboard path such as /lovelace/laundry to open it in Home Assistant. If empty, the app opens.
+      default: ""
+      selector:
+        text: {}
+
+mode: parallel
+max: 10
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input job_entity
+    id: job
+  # Progress and extra value are read once a minute; the condition below sends only one update per window.
+  - trigger: time_pattern
+    minutes: "/1"
+    id: tick
+
+variables:
+  job_entity: !input job_entity
+  running_states: !input running_states
+  phones: !input phones
+  title_in: !input title
+  icon: !input icon
+  end_entity: !input end_entity
+  progress_entity: !input progress_entity
+  progress_max: !input progress_max
+  detail_entity: !input detail_entity
+  update_minutes: !input update_minutes
+  done_text: !input done_text
+  done_minutes: !input done_minutes
+  tap_url: !input tap_url
+  services: >-
+    {{ phones | map('device_attr', 'name') | map('slugify')
+       | map('regex_replace', '^', 'notify.mobile_app_') | list }}
+  # One live notification per automation: the tag comes from this automation's own id.
+  tag: "{{ ('live_' ~ this.entity_id.split('.')[1])[:64] }}"
+  is_timer: "{{ job_entity.split('.')[0] == 'timer' }}"
+  run_list: "{{ (running_states | map('lower') | list) + (['paused'] if is_timer else []) }}"
+  now_state: "{{ states(job_entity) }}"
+  running: "{{ now_state | lower in run_list }}"
+  from_s: "{{ trigger.from_state.state if trigger.id == 'job' and trigger.from_state else none }}"
+  to_s: "{{ trigger.to_state.state if trigger.id == 'job' and trigger.to_state else none }}"
+  # A real start: from a known "not running" state. Coming back from unavailable (restart) is not a start.
+  started: >-
+    {{ trigger.id == 'job' and to_s is not none and to_s | lower in run_list
+       and from_s not in [none, 'unknown', 'unavailable'] and from_s | lower not in run_list }}
+  # A real end: to a known "not running" state. Going unavailable is not an end.
+  finished: >-
+    {{ trigger.id == 'job' and from_s is not none and from_s | lower in run_list
+       and to_s not in [none, 'unknown', 'unavailable'] and to_s | lower not in run_list }}
+  now_ts: "{{ now().timestamp() | int }}"
+  name: >-
+    {{ title_in if title_in | trim != '' else (state_attr(job_entity, 'friendly_name') or job_entity) }}
+  card: >-
+    {% macro hm(x) %}{{ x | timestamp_custom('%H:%M') }}{% endmacro %}
+    {% set paused = is_timer and now_state == 'paused' %}
+    {% set ns = namespace(end=0) %}
+    {% if is_timer and now_state == 'active' %}
+      {% set ns.end = as_timestamp(state_attr(job_entity, 'finishes_at'), 0) | int %}
+    {% elif end_entity not in [none, ''] %}
+      {% set s = states(end_entity) %}
+      {% if s | regex_match('^\\d{1,2}:\\d{2}(:\\d{2})?$') %}
+        {% set tt = today_at(s) %}
+        {# A time-only value already past today means tomorrow (e.g. 01:30 after midnight), if that is within 12 hours. #}
+        {% set tt = tt + timedelta(days=1) if tt < now() and (tt + timedelta(days=1) - now()).total_seconds() < 43200 else tt %}
+        {% set ns.end = as_timestamp(tt, 0) | int %}
+      {% else %}
+        {% set ns.end = as_timestamp(s, 0) | int %}
+      {% endif %}
+    {% endif %}
+    {% set end = ns.end if ns.end > now_ts else 0 %}
+    {% set pv = states(progress_entity) | float(none) if progress_entity not in [none, ''] else none %}
+    {% set pct = ([[(pv / (progress_max | float(100)) * 100) | round(0) | int, 0] | max, 100] | min) if pv is not none else none %}
+    {% set dv = states(detail_entity) if detail_entity not in [none, ''] else '' %}
+    {% set dunit = state_attr(detail_entity, 'unit_of_measurement') if detail_entity not in [none, ''] else none %}
+    {% set dn = dv | float(none) %}
+    {% set dv = (dn | int) if dn is not none and dn == dn | int else dv %}
+    {% set detail = '' if dv in ['', 'unknown', 'unavailable'] else (dv ~ ((' ' ~ dunit) if dunit else '')) %}
+    {% set parts = [] %}
+    {% if paused %}
+      {% set rem = (state_attr(job_entity, 'remaining') or '') | regex_replace('^0:', '') %}
+      {% set parts = parts + ['Paused' ~ ((' · ' ~ rem ~ ' left') if rem else '')] %}
+    {% elif end > 0 %}
+      {% set parts = parts + ['Ends ' ~ hm(end)] %}
+    {% endif %}
+    {% if pct is not none %}{% set parts = parts + ['%' ~ pct] %}{% endif %}
+    {% if parts | count == 0 %}{% set parts = [state_translated(job_entity)] %}{% endif %}
+    {% set msg = parts | join(' · ') ~ (('\n' ~ detail) if detail else '') %}
+    {% set crit = ('%' ~ pct) if pct is not none else (hm(end) if end > 0 else '') %}
+    {% set data = dict(tag=tag, live_update=true, alert_once=not started, silent=not started,
+                       notification_icon=icon, critical_text=crit) %}
+    {% if tap_url %}{% set data = dict(data, url=tap_url, clickAction=tap_url) %}{% endif %}
+    {% if pct is not none %}{% set data = dict(data, progress=pct, progress_max=100) %}{% endif %}
+    {% if end > now_ts + 60 and not paused %}
+      {% set data = dict(data, chronometer=true, when=end, when_relative=false) %}
+    {% endif %}
+    {{ dict(msg=msg, data=data, has_live=(pct is not none or detail != '')) }}
+  new_window: "{{ (now_ts // 60) % ([update_minutes | int(2), 1] | max) == 0 }}"
+
+conditions:
+  # Ticks only matter while the job runs, when there is something that changes, once per window.
+  - condition: template
+    value_template: >-
+      {{ (trigger.id == 'job' and (started or finished or (running and (to_s != from_s or is_timer))))
+         or (trigger.id == 'tick' and running and card.has_live and new_window) }}
+
+actions:
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ finished }}"
+        sequence:
+          - repeat:
+              for_each: "{{ services }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    title: "{{ name }}"
+                    message: "{{ done_text }}"
+                    data: >-
+                      {{ dict(tag=tag, live_update=true, alert_once=false, silent=false, notification_icon='mdi:check-circle',
+                              critical_text=done_text[:12], progress=100, progress_max=100) }}
+          - delay:
+              minutes: "{{ done_minutes | int(0) }}"
+          # Clear only if the job has stayed ended the whole time (not restarted, not gone unavailable).
+          - condition: template
+            value_template: >-
+              {% set s = expand(job_entity) | first | default(none) %}
+              {{ s is not none and s.state not in ['unknown', 'unavailable']
+                 and s.state | lower not in run_list
+                 and (now() - s.last_changed).total_seconds() >= (done_minutes | int(0)) * 60 - 5 }}
+          - repeat:
+              for_each: "{{ services }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    message: clear_notification
+                    data:
+                      tag: "{{ tag }}"
+    default:
+      - condition: template
+        value_template: "{{ running }}"
+      - repeat:
+          for_each: "{{ services }}"
+          sequence:
+            - action: "{{ repeat.item }}"
+              data:
+                title: "{{ name }}"
+                message: "{{ card.msg }}"
+                data: "{{ card.data }}"
