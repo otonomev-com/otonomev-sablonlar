@@ -1,0 +1,55 @@
+alias: Wireless button light
+description: >-
+  A single press of the wireless button toggles the light, a double press turns it on at full brightness, and a long
+  press turns it on at 10 percent brightness. (OtonomEv, O49)
+mode: queued
+triggers:
+  - trigger: event.received
+    target:
+      entity_id: event.living_room_remote   # (the button's event entity)
+    options:
+      event_type:
+        - single   # (event type for a single press)
+    id: tek
+  - trigger: event.received
+    target:
+      entity_id: event.living_room_remote   # (same as above)
+    options:
+      event_type:
+        - double   # (event type for a double press)
+    id: cift
+  - trigger: event.received
+    target:
+      entity_id: event.living_room_remote   # (same as above)
+    options:
+      event_type:
+        - hold   # (event type for a long press)
+    id: uzun
+conditions: []
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: tek
+        sequence:
+          - action: light.toggle
+            target:
+              entity_id: light.living_room   # (your light's entity ID)
+      - conditions:
+          - condition: trigger
+            id: cift
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: light.living_room   # (same as above)
+            data:
+              brightness_pct: 100   # (brightness on double press, percent)
+      - conditions:
+          - condition: trigger
+            id: uzun
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: light.living_room   # (same as above)
+            data:
+              brightness_pct: 10   # (brightness on long press, percent)

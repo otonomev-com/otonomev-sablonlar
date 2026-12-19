@@ -1,0 +1,93 @@
+blueprint:
+  name: "Notify or lock at night if a door is not locked"
+  description: >-
+    Every night at the time you choose, checks your smart locks. If a door is not locked, sends a notification to your
+    phone; optionally locks it first and reports any door that could not be locked. It does not replace a licensed
+    security system.
+    Guide and troubleshooting: https://otonomev.com/en/automations/night-door-lock-check/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/night-door-lock-check.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    kilitler:
+      name: Locks
+      description: Smart locks to check at night. You can select more than one.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: lock
+    saat:
+      name: Time
+      description: The locks are checked every night at this time.
+      default: "23:30:00"
+      selector:
+        time: {}
+    kilitle:
+      name: Lock if not locked
+      description: >-
+        If on, locks any unlocked door first and reports the result. If off, only notifies. If the door is ajar, the
+        bolt may extend into empty air; leave this off unless you are sure the door is closed.
+      default: false
+      selector:
+        boolean: {}
+    bildirim:
+      name: Notification target
+      description: The notification entity of the Home Assistant app on your phone. You can select more than one phone.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: time
+    at: !input saat
+
+variables:
+  kilitler: !input kilitler
+  kilitle: !input kilitle
+  acik_adlar: "{{ expand(kilitler) | rejectattr('state', 'eq', 'locked') | map(attribute='name') | list }}"
+  kilitlenecekler: "{{ expand(kilitler) | selectattr('state', 'in', ['unlocked', 'open']) | map(attribute='entity_id') | list }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ acik_adlar | count > 0 }}"
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ kilitle and kilitlenecekler | count > 0 }}"
+    then:
+      - action: lock.lock
+        target:
+          entity_id: "{{ kilitlenecekler }}"
+        continue_on_error: true
+      - wait_template: "{{ expand(kilitlenecekler) | rejectattr('state', 'eq', 'locked') | list | count == 0 }}"
+        timeout: "00:00:30"
+        continue_on_timeout: true
+      - variables:
+          kalan_adlar: "{{ expand(kilitler) | rejectattr('state', 'eq', 'locked') | map(attribute='name') | list }}"
+          kilitlenen_adlar: >-
+            {{ expand(kilitlenecekler) | selectattr('state', 'eq', 'locked') | map(attribute='name') | list }}
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          title: Night door check
+          message: >-
+            {% if kilitlenen_adlar | count > 0 %}Locked: {{ kilitlenen_adlar | join(', ') }}. {% endif %}{% if
+            kalan_adlar | count > 0 %}Could not lock: {{ kalan_adlar | join(', ') }}. Check the door.{% else %}All
+            doors are locked.{% endif %}
+    else:
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          title: Night door check
+          message: "Not locked: {{ acik_adlar | join(', ') }}."

@@ -1,0 +1,117 @@
+blueprint:
+  name: Toggle, brighten or dim a light with a wireless button
+  description: >-
+    A single press of the wireless button toggles the light, a double press turns it on at full brightness, and a
+    long press turns it on dimmed. The button must appear in Home Assistant as an event entity (event.). You can see
+    the names of the event types the button sends in the Event types attribute of its event entity.
+    Guide and troubleshooting: https://otonomev.com/en/automations/wireless-button-light/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/wireless-button-light.yaml
+  homeassistant:
+    min_version: "2026.12.0"
+  input:
+    dugme:
+      name: Wireless button
+      description: The button's event entity (its entity ID starts with event.).
+      selector:
+        entity:
+          filter:
+            - domain: event
+    isik:
+      name: Light
+      description: The light the button controls. You can select more than one.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    tek_basis:
+      name: Event type for a single press
+      description: >-
+        Name of the event type the button sends on a single press (e.g. single). Enter one of the values listed in the
+        event entity's Event types attribute, spelled exactly the same. This press toggles the light.
+      selector:
+        text: {}
+    cift_basis:
+      name: Event type for a double press
+      description: Name of the event type sent on a double press (e.g. double). Leave empty and a double press does nothing.
+      default: ""
+      selector:
+        text: {}
+    uzun_basis:
+      name: Event type for a long press
+      description: Name of the event type sent on a long press (e.g. hold). Leave empty and a long press does nothing.
+      default: ""
+      selector:
+        text: {}
+    cift_parlaklik:
+      name: Brightness on double press
+      description: The brightness the light turns on at after a double press.
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    uzun_parlaklik:
+      name: Brightness on long press
+      description: The brightness the light turns on at after a long press (e.g. dim for night).
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+
+mode: queued
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input dugme
+    not_from:
+      - unavailable
+    not_to:
+      - unavailable
+      - unknown
+
+variables:
+  tek_basis: !input tek_basis
+  cift_basis: !input cift_basis
+  uzun_basis: !input uzun_basis
+  tur: "{{ trigger.to_state.attributes.event_type | default('') }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ tur != '' and tur in [tek_basis, cift_basis, uzun_basis] }}"
+
+actions:
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ tur == tek_basis }}"
+        sequence:
+          - action: light.toggle
+            target:
+              entity_id: !input isik
+      - conditions:
+          - condition: template
+            value_template: "{{ tur == cift_basis }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input isik
+            data:
+              brightness_pct: !input cift_parlaklik
+      - conditions:
+          - condition: template
+            value_template: "{{ tur == uzun_basis }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input isik
+            data:
+              brightness_pct: !input uzun_parlaklik

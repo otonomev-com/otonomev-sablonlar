@@ -1,0 +1,62 @@
+alias: "Film modu: TV açılınca ışıkları kıs"
+description: Hava karardıktan sonra TV açılınca yanık ışıkları %20'ye kısar; TV kapanınca eski hâline getirir. (OtonomEv, O24)
+mode: queued
+triggers:
+  - trigger: state
+    entity_id: media_player.salon_tv   # (televizyonun)
+    from:
+      - "off"
+      - standby
+    not_to:
+      - "off"
+      - standby
+      - unavailable
+      - unknown
+    id: acildi
+  - trigger: state
+    entity_id: media_player.salon_tv   # (televizyonun)
+    to:
+      - "off"
+      - standby
+    not_from:
+      - unavailable
+      - unknown
+    id: kapandi
+variables:
+  isiklar:   # (kısılacak ışıklar)
+    - light.salon
+    - light.koridor
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: acildi
+          - condition: state
+            entity_id: sun.sun
+            state: below_horizon
+          - condition: template
+            value_template: "{{ isiklar | select('is_state', 'on') | list | count > 0 }}"
+        sequence:
+          - variables:
+              yaniklar: "{{ isiklar | select('is_state', 'on') | list }}"
+          - action: scene.create
+            data:
+              scene_id: film_modu_oncesi
+              snapshot_entities: "{{ yaniklar }}"
+          - action: light.turn_on
+            target:
+              entity_id: "{{ yaniklar }}"
+            data:
+              brightness_pct: 20   # (kısılacağı parlaklık)
+      - conditions:
+          - condition: trigger
+            id: kapandi
+          - condition: template
+            value_template: "{{ expand('scene.film_modu_oncesi') | count > 0 }}"
+        sequence:
+          - action: scene.turn_on
+            target:
+              entity_id: scene.film_modu_oncesi
+          - action: scene.delete
+            target:
+              entity_id: scene.film_modu_oncesi

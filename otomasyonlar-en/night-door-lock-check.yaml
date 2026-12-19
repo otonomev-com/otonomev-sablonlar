@@ -1,0 +1,21 @@
+alias: "Notify at night if a door is not locked"
+description: Checks the locks every night at 23:30 and notifies your phone of any door that is not locked. (OtonomEv, O43)
+mode: single
+triggers:
+  - trigger: time
+    at: "23:30:00"   # (every night at this time)
+variables:
+  kilitler:   # (entity IDs of your smart locks)
+    - lock.giris_kapisi
+    - lock.balkon_kapisi
+  acik_adlar: "{{ expand(kilitler) | rejectattr('state', 'eq', 'locked') | map(attribute='name') | list }}"
+conditions:
+  - condition: template
+    value_template: "{{ acik_adlar | count > 0 }}"
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.telefon   # (your phone's notification entity)
+    data:
+      title: Night door check
+      message: "Not locked: {{ acik_adlar | join(', ') }}."

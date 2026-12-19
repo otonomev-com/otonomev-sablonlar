@@ -1,0 +1,21 @@
+alias: "Gece kapı kilitli değilse haber ver"
+description: Her gece 23.30'da kilitlere bakar; kilitli olmayan kapıyı telefona bildirir. (OtonomEv, O43)
+mode: single
+triggers:
+  - trigger: time
+    at: "23:30:00"   # (her gece bu saatte)
+variables:
+  kilitler:   # (akıllı kilitlerinin varlık kimlikleri)
+    - lock.giris_kapisi
+    - lock.balkon_kapisi
+  acik_adlar: "{{ expand(kilitler) | rejectattr('state', 'eq', 'locked') | map(attribute='name') | list }}"
+conditions:
+  - condition: template
+    value_template: "{{ acik_adlar | count > 0 }}"
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.telefon   # (telefonunun bildirim varlığı)
+    data:
+      title: Gece kapı kontrolü
+      message: "Kilitli değil: {{ acik_adlar | join(', ') }}."

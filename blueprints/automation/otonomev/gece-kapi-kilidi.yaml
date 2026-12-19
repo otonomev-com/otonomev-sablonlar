@@ -1,0 +1,92 @@
+blueprint:
+  name: "Gece kapı kilitli değilse haber ver ya da kilitle"
+  description: >-
+    Her gece seçtiğin saatte akıllı kilitlerine bakar. Kilitli olmayan bir kapı varsa telefonuna bildirir; istersen önce
+    kilitler ve kilitlenemeyen kapıyı ayrıca yazar. Lisanslı bir güvenlik sisteminin yerini tutmaz.
+    Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/gece-kapi-kilidi/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/gece-kapi-kilidi.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    kilitler:
+      name: Kilitler
+      description: Gece bakılacak akıllı kilitler. Birden çok kilit seçebilirsin.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: lock
+    saat:
+      name: Saat
+      description: Kilitlere her gece bu saatte bakılır.
+      default: "23:30:00"
+      selector:
+        time: {}
+    kilitle:
+      name: Kilitli değilse kilitle
+      description: >-
+        Açıksa kilitli olmayan kapıları önce kilitler ve sonucu bildirir. Kapalıysa yalnızca bildirir. Kapı aralık
+        kalmışsa kilidin dili boşa çıkabilir; kapının kapalı olduğundan emin değilsen kapalı bırak.
+      default: false
+      selector:
+        boolean: {}
+    bildirim:
+      name: Bildirim gidecek yer
+      description: Telefonundaki Home Assistant uygulamasının bildirim varlığı. Birden çok telefon seçebilirsin.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: time
+    at: !input saat
+
+variables:
+  kilitler: !input kilitler
+  kilitle: !input kilitle
+  acik_adlar: "{{ expand(kilitler) | rejectattr('state', 'eq', 'locked') | map(attribute='name') | list }}"
+  kilitlenecekler: "{{ expand(kilitler) | selectattr('state', 'in', ['unlocked', 'open']) | map(attribute='entity_id') | list }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ acik_adlar | count > 0 }}"
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ kilitle and kilitlenecekler | count > 0 }}"
+    then:
+      - action: lock.lock
+        target:
+          entity_id: "{{ kilitlenecekler }}"
+        continue_on_error: true
+      - wait_template: "{{ expand(kilitlenecekler) | rejectattr('state', 'eq', 'locked') | list | count == 0 }}"
+        timeout: "00:00:30"
+        continue_on_timeout: true
+      - variables:
+          kalan_adlar: "{{ expand(kilitler) | rejectattr('state', 'eq', 'locked') | map(attribute='name') | list }}"
+          kilitlenen_adlar: >-
+            {{ expand(kilitlenecekler) | selectattr('state', 'eq', 'locked') | map(attribute='name') | list }}
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          title: Gece kapı kontrolü
+          message: >-
+            {% if kilitlenen_adlar | count > 0 %}Kilitlendi: {{ kilitlenen_adlar | join(', ') }}. {% endif %}{% if
+            kalan_adlar | count > 0 %}Kilitlenemedi: {{ kalan_adlar | join(', ') }}. Kapıya bak.{% else %}Bütün
+            kapılar kilitli.{% endif %}
+    else:
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          title: Gece kapı kontrolü
+          message: "Kilitli değil: {{ acik_adlar | join(', ') }}."

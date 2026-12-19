@@ -1,0 +1,119 @@
+blueprint:
+  name: "Film modu: TV açılınca ışıkları kıs"
+  description: >-
+    Televizyon açılınca seçtiğin ışıklardan yanık olanları kısar. TV kapanınca ışıklar eski hâline döner. İstersen
+    yalnızca hava karardıktan sonra çalışır.
+    Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/film-modu/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/film-modu.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    tv:
+      name: Televizyon
+      description: Açılıp kapandığına bakılacak televizyon ya da medya oynatıcı.
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+    isiklar:
+      name: Kısılacak ışıklar
+      description: >-
+        TV açılınca kısılacak ışıklar. Yalnızca o anda yanık olanlar kısılır; sönük bir ışık yakılmaz. Işığın
+        kısılabilir olması gerekir.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    parlaklik:
+      name: Parlaklık
+      description: Işıkların kısılacağı parlaklık.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    karanlikta:
+      name: Yalnızca hava kararınca
+      description: Açıksa yalnızca güneş battıktan sonra çalışır. Gündüz TV açılınca ışıklara dokunulmaz.
+      default: true
+      selector:
+        boolean: {}
+    geri_getir:
+      name: TV kapanınca ışıkları geri getir
+      description: Açıksa TV kapanınca ışıklar kısılmadan önceki parlaklığına döner.
+      default: true
+      selector:
+        boolean: {}
+
+mode: queued
+max: 5
+
+triggers:
+  - trigger: state
+    entity_id: !input tv
+    from:
+      - "off"
+      - standby
+    not_to:
+      - "off"
+      - standby
+      - unavailable
+      - unknown
+    id: acildi
+  - trigger: state
+    entity_id: !input tv
+    to:
+      - "off"
+      - standby
+    not_from:
+      - unavailable
+      - unknown
+    id: kapandi
+
+variables:
+  isiklar: !input isiklar
+  karanlikta: !input karanlikta
+  geri_getir: !input geri_getir
+  sahne: "scene.film_modu_oncesi_{{ this.entity_id.split('.')[1] }}"
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: acildi
+          - condition: template
+            value_template: "{{ not karanlikta or is_state('sun.sun', 'below_horizon') }}"
+          - condition: template
+            value_template: "{{ isiklar | select('is_state', 'on') | list | count > 0 }}"
+        sequence:
+          - variables:
+              yaniklar: "{{ isiklar | select('is_state', 'on') | list }}"
+          - if:
+              - condition: template
+                value_template: "{{ geri_getir }}"
+            then:
+              - action: scene.create
+                data:
+                  scene_id: "{{ sahne.split('.')[1] }}"
+                  snapshot_entities: "{{ yaniklar }}"
+          - action: light.turn_on
+            target:
+              entity_id: "{{ yaniklar }}"
+            data:
+              brightness_pct: !input parlaklik
+      - conditions:
+          - condition: trigger
+            id: kapandi
+          - condition: template
+            value_template: "{{ geri_getir and expand(sahne) | count > 0 }}"
+        sequence:
+          - action: scene.turn_on
+            target:
+              entity_id: "{{ sahne }}"
+          - action: scene.delete
+            target:
+              entity_id: "{{ sahne }}"

@@ -1,0 +1,35 @@
+alias: Notify on smoke or gas, turn on lights for smoke
+description: >-
+  Notifies your phone when a smoke, gas or carbon monoxide detector raises an alarm; turns on all lights on smoke.
+  (OtonomEv, O18)
+mode: queued
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.kitchen_smoke   # (entity IDs of your smoke detectors)
+      - binary_sensor.living_room_smoke
+    to: "on"
+    id: duman
+  - trigger: state
+    entity_id:
+      - binary_sensor.kitchen_gas   # (entity IDs of gas and CO detectors; delete this trigger if you have none)
+      - binary_sensor.hallway_carbon_monoxide
+    to: "on"
+    id: gaz
+conditions: []
+actions:
+  - if:
+      - condition: trigger
+        id: duman
+    then:
+      - action: light.turn_on
+        target:
+          entity_id: all
+        data:
+          brightness_pct: 100
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notify entity)
+    data:
+      title: "{{ 'Smoke detected!' if trigger.id == 'duman' else 'Gas detected!' }}"
+      message: "{{ trigger.to_state.name }} is raising an alarm."

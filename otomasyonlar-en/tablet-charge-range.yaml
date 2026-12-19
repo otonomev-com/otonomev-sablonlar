@@ -1,0 +1,38 @@
+alias: Keep tablet battery between 20% and 80%
+description: Turns the charger plug on when the tablet battery drops below 20%, and off when it goes above 80%. (OtonomEv, O56)
+mode: queued
+max_exceeded: silent
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.tablet_battery   # (tablet's battery sensor)
+    below: 20   # (lower limit, percentage)
+    id: dusuk
+  - trigger: numeric_state
+    entity_id: sensor.tablet_battery   # (same battery sensor)
+    above: 80   # (upper limit, percentage; triggers when battery goes above this)
+    id: dolu
+  - trigger: state
+    entity_id: sensor.tablet_battery   # (same battery sensor)
+    to:
+      - unavailable
+      - unknown
+    for:
+      minutes: 30   # (turn plug on if battery data is missing for this long)
+    id: bilgisiz
+conditions: []
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: [dusuk, bilgisiz]
+        sequence:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.tablet_charger   # (tablet's charger smart plug)
+      - conditions:
+          - condition: trigger
+            id: dolu
+        sequence:
+          - action: switch.turn_off
+            target:
+              entity_id: switch.tablet_charger   # (same smart plug)

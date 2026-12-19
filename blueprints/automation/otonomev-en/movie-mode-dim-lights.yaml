@@ -1,0 +1,119 @@
+blueprint:
+  name: "Movie mode: dim the lights when the TV turns on"
+  description: >-
+    When the TV turns on, dims the selected lights that are on. When the TV turns off, the lights go back to how they
+    were. Optionally runs only after dark.
+    Guide and troubleshooting: https://otonomev.com/en/automations/movie-mode-dim-lights/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/movie-mode-dim-lights.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    tv:
+      name: TV
+      description: The TV or media player to watch for turning on and off.
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+    isiklar:
+      name: Lights to dim
+      description: >-
+        Lights to dim when the TV turns on. Only lights that are on at that moment are dimmed; a light that is off is
+        not turned on. The light must be dimmable.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    parlaklik:
+      name: Brightness
+      description: The brightness to dim the lights to.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    karanlikta:
+      name: Only after dark
+      description: If on, runs only after sunset. During the day the lights are left alone when the TV turns on.
+      default: true
+      selector:
+        boolean: {}
+    geri_getir:
+      name: Restore lights when the TV turns off
+      description: If on, the lights return to their brightness from before dimming when the TV turns off.
+      default: true
+      selector:
+        boolean: {}
+
+mode: queued
+max: 5
+
+triggers:
+  - trigger: state
+    entity_id: !input tv
+    from:
+      - "off"
+      - standby
+    not_to:
+      - "off"
+      - standby
+      - unavailable
+      - unknown
+    id: acildi
+  - trigger: state
+    entity_id: !input tv
+    to:
+      - "off"
+      - standby
+    not_from:
+      - unavailable
+      - unknown
+    id: kapandi
+
+variables:
+  isiklar: !input isiklar
+  karanlikta: !input karanlikta
+  geri_getir: !input geri_getir
+  sahne: "scene.film_modu_oncesi_{{ this.entity_id.split('.')[1] }}"
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: acildi
+          - condition: template
+            value_template: "{{ not karanlikta or is_state('sun.sun', 'below_horizon') }}"
+          - condition: template
+            value_template: "{{ isiklar | select('is_state', 'on') | list | count > 0 }}"
+        sequence:
+          - variables:
+              yaniklar: "{{ isiklar | select('is_state', 'on') | list }}"
+          - if:
+              - condition: template
+                value_template: "{{ geri_getir }}"
+            then:
+              - action: scene.create
+                data:
+                  scene_id: "{{ sahne.split('.')[1] }}"
+                  snapshot_entities: "{{ yaniklar }}"
+          - action: light.turn_on
+            target:
+              entity_id: "{{ yaniklar }}"
+            data:
+              brightness_pct: !input parlaklik
+      - conditions:
+          - condition: trigger
+            id: kapandi
+          - condition: template
+            value_template: "{{ geri_getir and expand(sahne) | count > 0 }}"
+        sequence:
+          - action: scene.turn_on
+            target:
+              entity_id: "{{ sahne }}"
+          - action: scene.delete
+            target:
+              entity_id: "{{ sahne }}"

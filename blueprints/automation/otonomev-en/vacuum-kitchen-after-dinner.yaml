@@ -1,0 +1,140 @@
+blueprint:
+  name: Vacuum the kitchen with a robot vacuum after dinner
+  description: >-
+    After someone spends a long stretch in the kitchen during the evening hours you choose, sends the robot vacuum to
+    clean only the kitchen (or the rooms you select) once the kitchen empties. Runs at most once a day. Does nothing if
+    the vacuum is not docked. Does not trigger on brief kitchen visits (such as grabbing a glass of water). Guide and
+    troubleshooting: https://otonomev.com/en/automations/vacuum-kitchen-after-dinner/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/vacuum-kitchen-after-dinner.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    hareket:
+      name: Kitchen motion or presence sensor
+      description: >-
+        A sensor that stays on while someone is in the kitchen. A presence (mmWave) sensor works best. A motion sensor
+        works if it stays on as long as movement continues.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              device_class: [motion, occupancy, presence]
+    en_az_sure:
+      name: Minimum minutes spent in the kitchen
+      description: If the sensor stays on continuously for this many minutes, dinner is considered prepared or eaten.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 180
+          step: 1
+          unit_of_measurement: minutes
+          mode: box
+    bos_sure:
+      name: Minutes empty before vacuuming
+      description: Once the sensor stays off for this many minutes, the kitchen is considered empty.
+      default: 15
+      selector:
+        number:
+          min: 1
+          max: 120
+          step: 1
+          unit_of_measurement: minutes
+          mode: box
+    baslangic:
+      name: Time window start
+      description: Will not vacuum if the kitchen empties before this time.
+      default: "18:00:00"
+      selector:
+        time: {}
+    bitis:
+      name: Time window end
+      description: Will not vacuum if the kitchen empties after this time. Ranges crossing midnight also work (e.g. 20:00 - 01:00).
+      default: "23:00:00"
+      selector:
+        time: {}
+    supurge:
+      name: Robot vacuum
+      description: The robot vacuum, which must be docked when cleaning is triggered.
+      selector:
+        entity:
+          filter:
+            - domain: vacuum
+    alanlar:
+      name: Rooms to vacuum
+      description: >-
+        The vacuum's room (zone) map must be mapped to areas in Home Assistant. If left empty, the vacuum cleans the
+        whole home.
+      default: []
+      selector:
+        area:
+          multiple: true
+    bildirim:
+      name: Notify (optional)
+      description: Select your phone's notify entity if you want a notification when vacuuming starts.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+
+mode: single
+max_exceeded: silent
+
+variables:
+  en_az_sure: !input en_az_sure
+  alanlar: !input alanlar
+  bildirim: !input bildirim
+  supurge: !input supurge
+
+triggers:
+  - trigger: state
+    entity_id: !input hareket
+    from: "on"
+    to: "off"
+    for:
+      minutes: !input bos_sure
+
+conditions:
+  - condition: time
+    after: !input baslangic
+    before: !input bitis
+  - alias: Spent at least the minimum duration in the kitchen
+    condition: template
+    value_template: >-
+      {{ (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() >= en_az_sure * 60 }}
+  - alias: Has not already run today
+    condition: template
+    value_template: >-
+      {{ this.attributes.last_triggered is none or as_local(this.attributes.last_triggered).date() != now().date() }}
+  - alias: Vacuum is docked
+    condition: state
+    entity_id: !input supurge
+    state: docked
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ alanlar | count > 0 }}"
+    then:
+      - action: vacuum.clean_area
+        target:
+          entity_id: !input supurge
+        data:
+          cleaning_area_id: !input alanlar
+    else:
+      - action: vacuum.start
+        target:
+          entity_id: !input supurge
+  - if:
+      - condition: template
+        value_template: "{{ bildirim | count > 0 }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: "{{ bildirim }}"
+        data:
+          message: The kitchen is empty; the robot vacuum has started cleaning the kitchen.
