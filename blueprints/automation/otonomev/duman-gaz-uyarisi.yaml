@@ -58,19 +58,21 @@ variables:
     {% if tur == 'smoke' %}duman{% elif tur == 'carbon_monoxide' %}karbonmonoksit{% else %}gaz{% endif %}
 
 actions:
-  - if:
-      - condition: template
-        value_template: "{{ isik_acilsin }}"
-    then:
-      - action: light.turn_on
+  # Bildirim ve ışıklar aynı anda başlar; biri hata verse ya da gecikse öbürü beklemez.
+  - parallel:
+      - action: notify.send_message
         target:
-          entity_id: all
+          entity_id: !input bildirim
         data:
-          brightness_pct: 100
-  - action: notify.send_message
-    target:
-      entity_id: !input bildirim
-    data:
-      title: "{{ ad | capitalize }} algılandı!"
-      message: >-
-        {{ trigger.to_state.name }} {{ ad }} algıladı.{% if isik_acilsin %} Bütün ışıklar açıldı.{% endif %}
+          title: "{{ ad | capitalize }} algılandı!"
+          message: >-
+            {{ trigger.to_state.name }} {{ ad }} algıladı.{% if isik_acilsin %} Bütün ışıklar açılıyor.{% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ isik_acilsin }}"
+        then:
+          - action: light.turn_on
+            target:
+              entity_id: all
+            data:
+              brightness_pct: 100

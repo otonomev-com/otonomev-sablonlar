@@ -50,17 +50,19 @@ variables:
   vanalar: !input vanalar
 
 actions:
-  - if:
-      - condition: template
-        value_template: "{{ vanalar | count > 0 }}"
-    then:
-      - action: valve.close_valve
+  # Bildirim ve vana aynı anda başlar; biri hata verse ya da gecikse öbürü beklemez.
+  - parallel:
+      - action: notify.send_message
         target:
-          entity_id: !input vanalar
-  - action: notify.send_message
-    target:
-      entity_id: !input bildirim
-    data:
-      title: Su kaçağı!
-      message: >-
-        {{ trigger.to_state.name }} su algıladı.{% if vanalar | count > 0 %} Su vanası kapatıldı.{% endif %}
+          entity_id: !input bildirim
+        data:
+          title: Su kaçağı!
+          message: >-
+            {{ trigger.to_state.name }} su algıladı.{% if vanalar | count > 0 %} Su vanası kapatılıyor.{% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ vanalar | count > 0 }}"
+        then:
+          - action: valve.close_valve
+            target:
+              entity_id: !input vanalar

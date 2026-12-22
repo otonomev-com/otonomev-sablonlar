@@ -51,17 +51,19 @@ variables:
   vanalar: !input vanalar
 
 actions:
-  - if:
-      - condition: template
-        value_template: "{{ vanalar | count > 0 }}"
-    then:
-      - action: valve.close_valve
+  # The notification and the valve start together; if one fails or is slow, the other doesn't wait.
+  - parallel:
+      - action: notify.send_message
         target:
-          entity_id: !input vanalar
-  - action: notify.send_message
-    target:
-      entity_id: !input bildirim
-    data:
-      title: Water leak!
-      message: >-
-        {{ trigger.to_state.name }} detected water.{% if vanalar | count > 0 %} The water valve was closed.{% endif %}
+          entity_id: !input bildirim
+        data:
+          title: Water leak!
+          message: >-
+            {{ trigger.to_state.name }} detected water.{% if vanalar | count > 0 %} Closing the water valve.{% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ vanalar | count > 0 }}"
+        then:
+          - action: valve.close_valve
+            target:
+              entity_id: !input vanalar

@@ -23,6 +23,7 @@ actions:
         id: duman
     then:
       - action: light.turn_on
+        continue_on_error: true   # (the notification is sent even if a light fails)
         target:
           entity_id: all
         data:

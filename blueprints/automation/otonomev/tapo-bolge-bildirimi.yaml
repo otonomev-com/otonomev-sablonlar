@@ -1,0 +1,86 @@
+blueprint:
+  name: "Tapo şerit: olayda bildirim alanını yak"
+  description: >-
+    Bir sensör açılınca Tapo L920/L930 şeridindeki bildirim alanını yakar, ikinci sensör açılınca söndürür.
+    Şeridin diğer bölgeleri olduğu gibi kalır. Önce proje sayfasındaki betiği, ayar dosyasını ve shell_command
+    satırlarını kurman gerekir; bu şablon yalnız otomasyonu kurar.
+    Anlatım ve sorun giderme: https://otonomev.com/projeler/tapo-led-serit-bolgeler/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/tapo-bolge-bildirimi.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    baslatan:
+      name: Bildirimi yakan sensör
+      description: Açık duruma geçince bildirim alanı yanar. Örnek, bulaşık bitti sensörü.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    sonduren:
+      name: Bildirimi söndüren sensör
+      description: Açık duruma geçince bildirim alanı söner. Örnek, bulaşık makinesinin kapağı.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    bildirim_adi:
+      name: Bildirim alanının adı
+      description: tapo_bolge.json dosyasının bildirimler bölümüne yazdığın ad. Yalnız küçük harf, rakam ve alt çizgi.
+      default: bulasik
+      selector:
+        text: {}
+    renk:
+      name: Renk
+      description: Bildirim alanının rengi.
+      default: turkuaz
+      selector:
+        select:
+          options:
+            - label: "Turkuaz"
+              value: turkuaz
+            - label: "Kırmızı"
+              value: kirmizi
+            - label: "Yeşil"
+              value: yesil
+            - label: "Mavi"
+              value: mavi
+            - label: "Mor"
+              value: mor
+            - label: "Amber"
+              value: amber
+            - label: "Sıcak beyaz"
+              value: sicak_beyaz
+            - label: "Beyaz"
+              value: beyaz
+
+mode: queued
+
+triggers:
+  - trigger: state
+    entity_id: !input baslatan
+    to: "on"
+    id: yak
+  - trigger: state
+    entity_id: !input sonduren
+    to: "on"
+    id: sondur
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: yak
+        sequence:
+          - action: shell_command.tapo_bildirim
+            data:
+              ad: !input bildirim_adi
+              renk: !input renk
+      - conditions:
+          - condition: trigger
+            id: sondur
+        sequence:
+          - action: shell_command.tapo_bildirim_kaldir
+            data:
+              ad: !input bildirim_adi

@@ -58,19 +58,21 @@ variables:
     {% if tur == 'smoke' %}smoke{% elif tur == 'carbon_monoxide' %}carbon monoxide{% else %}gas{% endif %}
 
 actions:
-  - if:
-      - condition: template
-        value_template: "{{ isik_acilsin }}"
-    then:
-      - action: light.turn_on
+  # The notification and the lights start together; if one fails or is slow, the other doesn't wait.
+  - parallel:
+      - action: notify.send_message
         target:
-          entity_id: all
+          entity_id: !input bildirim
         data:
-          brightness_pct: 100
-  - action: notify.send_message
-    target:
-      entity_id: !input bildirim
-    data:
-      title: "{{ ad | capitalize }} detected!"
-      message: >-
-        {{ trigger.to_state.name }} detected {{ ad }}.{% if isik_acilsin %} All lights turned on.{% endif %}
+          title: "{{ ad | capitalize }} detected!"
+          message: >-
+            {{ trigger.to_state.name }} detected {{ ad }}.{% if isik_acilsin %} Turning on all lights.{% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ isik_acilsin }}"
+        then:
+          - action: light.turn_on
+            target:
+              entity_id: all
+            data:
+              brightness_pct: 100

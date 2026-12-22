@@ -1,0 +1,86 @@
+blueprint:
+  name: "Tapo strip: light the notification area on an event"
+  description: >-
+    Lights the notification area on a Tapo L920/L930 strip when one sensor turns on and clears it when a second
+    sensor turns on. The other zones of the strip stay as they are. Install the script, the settings file and the
+    shell_command lines from the project page first; this blueprint only sets up the automation.
+    Guide and troubleshooting: https://otonomev.com/en/projects/tapo-led-strip-zones/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/tapo-led-strip-zones.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    baslatan:
+      name: Sensor that lights the notification
+      description: The notification area lights up when this sensor turns on. Example, a dishwasher finished sensor.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    sonduren:
+      name: Sensor that clears the notification
+      description: The notification area goes off when this sensor turns on. Example, the dishwasher door.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    bildirim_adi:
+      name: Notification area name
+      description: The name you wrote in the notifications section of tapo_bolge.json. Lowercase letters, digits and underscores only.
+      default: bulasik
+      selector:
+        text: {}
+    renk:
+      name: Color
+      description: Color of the notification area.
+      default: turkuaz
+      selector:
+        select:
+          options:
+            - label: "Turquoise"
+              value: turkuaz
+            - label: "Red"
+              value: kirmizi
+            - label: "Green"
+              value: yesil
+            - label: "Blue"
+              value: mavi
+            - label: "Purple"
+              value: mor
+            - label: "Amber"
+              value: amber
+            - label: "Warm white"
+              value: sicak_beyaz
+            - label: "White"
+              value: beyaz
+
+mode: queued
+
+triggers:
+  - trigger: state
+    entity_id: !input baslatan
+    to: "on"
+    id: yak
+  - trigger: state
+    entity_id: !input sonduren
+    to: "on"
+    id: sondur
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: yak
+        sequence:
+          - action: shell_command.tapo_bildirim
+            data:
+              ad: !input bildirim_adi
+              renk: !input renk
+      - conditions:
+          - condition: trigger
+            id: sondur
+        sequence:
+          - action: shell_command.tapo_bildirim_kaldir
+            data:
+              ad: !input bildirim_adi

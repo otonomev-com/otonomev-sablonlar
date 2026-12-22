@@ -23,6 +23,7 @@ actions:
         id: duman
     then:
       - action: light.turn_on
+        continue_on_error: true   # (bir ışık hata verse de bildirim gider)
         target:
           entity_id: all
         data:

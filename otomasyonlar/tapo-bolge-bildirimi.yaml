@@ -1,0 +1,23 @@
+# Bulaşık makinesi bitince 15-19. segmentler turkuaz yanar; makinenin kapağı açılınca söner.
+# binary_sensor.bulasik_bitti ve binary_sensor.bulasik_kapagi kendi varlıklarınla değiştir.
+alias: "Tapo: bulaşık bitti bildirimi"
+mode: queued
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.bulasik_bitti
+    to: "on"
+    id: bitti
+  - trigger: state
+    entity_id: binary_sensor.bulasik_kapagi
+    to: "on"
+    id: acildi
+actions:
+  - choose:
+      - conditions: [{condition: trigger, id: bitti}]
+        sequence:
+          - action: shell_command.tapo_bildirim
+            data: {ad: bulasik, renk: turkuaz}
+      - conditions: [{condition: trigger, id: acildi}]
+        sequence:
+          - action: shell_command.tapo_bildirim_kaldir
+            data: {ad: bulasik}
