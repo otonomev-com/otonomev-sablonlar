@@ -1,0 +1,100 @@
+blueprint:
+  name: "Gün boyu ışık rengi: sabah soğuk, akşam sıcak"
+  description: >-
+    Seçtiğin ışıklar yanınca beyaz tonunu saate göre ayarlar: gündüz soğuk beyaz, akşam sıcak beyaz. Geçiş
+    saatlerinde yanık ışıkların tonu da değişir; sönük bir ışık yakılmaz, parlaklığa dokunulmaz.
+    Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/gun-boyu-isik-rengi/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/gun-boyu-isik-rengi.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    isiklar:
+      name: Işıklar
+      description: >-
+        Beyaz tonu ayarlanacak ışıklar. Renk sıcaklığı ayarlanabilen (beyazın tonu değişen) bir ampul ya da LED
+        şerit seç; yalnızca açıp kapatan röle ya da priz bu iş için uygun değil.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    gunduz_saati:
+      name: Gündüz başlangıcı
+      description: Bu saatten itibaren ışıklar gündüz tonunda yanar.
+      default: "07:00:00"
+      selector:
+        time: {}
+    aksam_saati:
+      name: Akşam başlangıcı
+      description: Bu saatten ertesi günün gündüz başlangıcına kadar ışıklar akşam tonunda yanar.
+      default: "19:00:00"
+      selector:
+        time: {}
+    gunduz_rengi:
+      name: Gündüz tonu
+      description: Gündüz kullanılacak renk sıcaklığı. Sayı büyüdükçe beyaz daha soğuk (mavimsi) olur.
+      default: 5000
+      selector:
+        color_temp:
+          unit: kelvin
+          min: 2000
+          max: 6500
+    aksam_rengi:
+      name: Akşam tonu
+      description: Akşam kullanılacak renk sıcaklığı. Sayı küçüldükçe beyaz daha sıcak (sarımsı) olur.
+      default: 2700
+      selector:
+        color_temp:
+          unit: kelvin
+          min: 2000
+          max: 6500
+
+mode: queued
+max: 10
+
+triggers:
+  - trigger: state
+    entity_id: !input isiklar
+    from: "off"
+    to: "on"
+    id: yandi
+  - trigger: time
+    at: !input gunduz_saati
+    id: saat
+  - trigger: time
+    at: !input aksam_saati
+    id: saat
+
+variables:
+  isiklar: !input isiklar
+  gunduz_saati: !input gunduz_saati
+  aksam_saati: !input aksam_saati
+  gunduz_rengi: !input gunduz_rengi
+  aksam_rengi: !input aksam_rengi
+  ton: >-
+    {{ gunduz_rengi if today_at(gunduz_saati) <= now() < today_at(aksam_saati) else aksam_rengi }}
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: yandi
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ trigger.entity_id }}"
+            data:
+              color_temp_kelvin: "{{ ton }}"
+      - conditions:
+          - condition: trigger
+            id: saat
+          - condition: template
+            value_template: "{{ isiklar | select('is_state', 'on') | list | count > 0 }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ isiklar | select('is_state', 'on') | list }}"
+            data:
+              color_temp_kelvin: "{{ ton }}"

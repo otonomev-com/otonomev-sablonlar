@@ -104,6 +104,15 @@ automation sablonlar:
         bildirim:
           - notify.telefon
 
+  - id: denetim_gun_boyu_isik_rengi
+    alias: "Denetim: Gün boyu ışık rengi"
+    use_blueprint:
+      path: otonomev/gun-boyu-isik-rengi.yaml
+      input:
+        isiklar:
+          - light.koridor
+          - light.yatak_odasi
+
   - id: denetim_gun_batiminda_isik
     alias: "Denetim: Gün batımında ışık"
     use_blueprint:

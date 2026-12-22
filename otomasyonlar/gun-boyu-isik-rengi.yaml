@@ -1,0 +1,46 @@
+alias: "Gün boyu ışık rengi: sabah soğuk, akşam sıcak"
+description: Işıklar yanınca ve geçiş saatlerinde beyaz tonunu ayarlar; 07:00–19:00 arası 5000 K, akşam 2700 K. (OtonomEv, O44)
+mode: queued
+max: 10
+triggers:
+  - trigger: state
+    entity_id:   # (tonu ayarlanacak ışıklar; aşağıdaki listeyle aynı)
+      - light.koridor
+      - light.yatak_odasi
+    from: "off"
+    to: "on"
+    id: yandi
+  - trigger: time
+    at: "07:00:00"   # (gündüz başlangıcı)
+    id: saat
+  - trigger: time
+    at: "19:00:00"   # (akşam başlangıcı)
+    id: saat
+variables:
+  isiklar:   # (tonu ayarlanacak ışıklar)
+    - light.koridor
+    - light.yatak_odasi
+  ton: >-   # (5000 gündüz, 2700 akşam tonu; saatler yukarıdaki iki saatle aynı olmalı)
+    {{ 5000 if today_at('07:00') <= now() < today_at('19:00') else 2700 }}
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: yandi
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ trigger.entity_id }}"
+            data:
+              color_temp_kelvin: "{{ ton }}"
+      - conditions:
+          - condition: trigger
+            id: saat
+          - condition: template
+            value_template: "{{ isiklar | select('is_state', 'on') | list | count > 0 }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ isiklar | select('is_state', 'on') | list }}"
+            data:
+              color_temp_kelvin: "{{ ton }}"
