@@ -10,7 +10,9 @@ triggers:
     entity_id:
       - binary_sensor.salon_hareket_sensoru   # (yakınının evindeki hareket sensörleri)
       - binary_sensor.mutfak_hareket_sensoru
-    to: "off"
+    to:
+      - "off"
+      - unknown
     for:
       hours: 3   # (hareketsiz süre)
   - trigger: state
@@ -22,18 +24,48 @@ triggers:
       hours: 3   # (hareketsiz süre)
   - trigger: time
     at: "11:00:00"   # (kontrol başlangıcı: kalkış saati + hareketsiz süre)
+  - trigger: homeassistant   # (Home Assistant yeniden başlayınca sayım baştan başlar)
+    event: start
+    id: acilis
 conditions:
-  - condition: time
-    after: "11:00:00"   # (kontrol başlangıcı)
-    before: "21:00:00"   # (kontrol bitişi)
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: acilis
+      - condition: time
+        after: "11:00:00"   # (kontrol başlangıcı)
+        before: "21:00:00"   # (kontrol bitişi)
   - condition: template
     value_template: >-
       {# (sensörler yukarıdakilerin aynısı, süre hareketsiz süreyle aynı) #}
       {% set liste = expand('binary_sensor.salon_hareket_sensoru', 'binary_sensor.mutfak_hareket_sensoru') %}
       {% set sinir = now() - timedelta(hours=3) %}
-      {{ liste | selectattr('state', 'eq', 'on') | list | count == 0
+      {{ trigger.id == 'acilis'
+         or liste | selectattr('state', 'eq', 'on') | list | count == 0
          and liste | selectattr('last_changed', 'gt', sinir) | list | count == 0 }}
 actions:
+  # Yeniden başlatmadan sonra hareketsiz süre kadar bekler; bu sırada hareket olursa durur
+  - if:
+      - condition: trigger
+        id: acilis
+    then:
+      - wait_template: >-
+          {{ expand('binary_sensor.salon_hareket_sensoru', 'binary_sensor.mutfak_hareket_sensoru')
+             | selectattr('state', 'eq', 'on') | list | count > 0 }}
+        timeout:
+          hours: 3   # (hareketsiz süre)
+      - if:
+          - condition: or
+            conditions:
+              - condition: template
+                value_template: "{{ wait.completed }}"
+              - condition: not
+                conditions:
+                  - condition: time
+                    after: "11:00:00"   # (kontrol başlangıcı)
+                    before: "21:00:00"   # (kontrol bitişi)
+        then:
+          - stop: "Hareket oldu ya da kontrol saatlerinin dışında"
   - action: notify.send_message
     target:
       entity_id: notify.telefon   # (telefonunun bildirim varlığı)

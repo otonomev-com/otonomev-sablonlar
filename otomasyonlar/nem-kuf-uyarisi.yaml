@@ -19,5 +19,5 @@ actions:
     data:
       title: Nem uzun süredir yüksek
       message: >-
-        {{ trigger.to_state.name }} uzun süredir sınırın üstünde, şu an %{{ trigger.to_state.state | float(0) | round(0) | int }}.
+        {{ trigger.to_state.name }} uzun süredir sınırın üstünde, şu an %{{ states(trigger.entity_id) | float(0) | round(0) | int }}.
         Odayı havalandırmanın ya da nemi düşürmenin zamanı.

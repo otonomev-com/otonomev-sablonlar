@@ -19,6 +19,9 @@ triggers:
     for:
       minutes: 30   # (pil bilgisi bu kadar gelmezse prizi aç)
     id: bilgisiz
+  - trigger: homeassistant   # (Home Assistant yeniden başlayınca)
+    event: start
+    id: baslangic
 conditions: []
 actions:
   - choose:
@@ -32,6 +35,26 @@ actions:
       - conditions:
           - condition: trigger
             id: dolu
+        sequence:
+          - action: switch.turn_off
+            target:
+              entity_id: switch.tablet_prizi   # (aynı priz)
+      - conditions:
+          - condition: trigger
+            id: baslangic
+          - condition: numeric_state
+            entity_id: sensor.salon_tableti_pil   # (aynı pil sensörü)
+            below: 20   # (alt sınır)
+        sequence:
+          - action: switch.turn_on
+            target:
+              entity_id: switch.tablet_prizi   # (aynı priz)
+      - conditions:
+          - condition: trigger
+            id: baslangic
+          - condition: numeric_state
+            entity_id: sensor.salon_tableti_pil   # (aynı pil sensörü)
+            above: 80   # (üst sınır)
         sequence:
           - action: switch.turn_off
             target:

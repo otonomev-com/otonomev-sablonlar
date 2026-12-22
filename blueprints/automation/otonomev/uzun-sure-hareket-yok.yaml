@@ -73,6 +73,7 @@ max_exceeded: silent
 variables:
   sensorler: !input sensorler
   sure: !input sure
+  bitis: !input bitis
   geri_bildirim: !input geri_bildirim
   sure_sn: >-
     {{ (sure.hours | default(0) | int) * 3600 + (sure.minutes | default(0) | int) * 60
@@ -80,36 +81,94 @@ variables:
   sure_metin: >-
     {% set s = sure.hours | default(0) | int %}{% set d = sure.minutes | default(0) | int %}
     {{ (((s ~ ' saat') if s else '') ~ (' ' if s and d else '') ~ ((d ~ ' dakika') if d else '')) or 'Bir süre' }}
+  # Hiçbir sensör şu an hareket görmüyor ve hiçbiri son "Hareketsiz süre" içinde değişmedi
+  sessiz: >-
+    {% set liste = expand(sensorler) %}
+    {% set sinir = now() - timedelta(seconds=sure_sn | int) %}
+    {{ liste | count > 0
+       and liste | selectattr('state', 'eq', 'on') | list | count == 0
+       and liste | selectattr('last_changed', 'gt', sinir) | list | count == 0 }}
+  # Süre boyunca ulaşılamayan sensörler
+  kopuk: >-
+    {{ expand(sensorler) | selectattr('state', 'eq', 'unavailable')
+       | selectattr('last_changed', 'lt', now() - timedelta(seconds=sure_sn | int - 5)) | map(attribute='name') | list }}
+  # Kopan sensör bir kez bildirilir: süresi dolunca; gece dolduysa kontrol başlarken
+  kopan_var: >-
+    {% set dun_bitis = today_at(bitis) - timedelta(days=1, seconds=sure_sn | int) %}
+    {{ trigger.id == 'koptu' or (trigger.id == 'saat' and kopuk | count > 0
+       and expand(sensorler) | selectattr('state', 'eq', 'unavailable')
+           | selectattr('last_changed', 'gt', dun_bitis) | list | count > 0) }}
 
 triggers:
-  # Son sensör de bu süre boyunca hareketsiz kalınca
+  # Son sensör de bu süre boyunca hareketsiz kalınca (unknown: yeniden başladıktan sonra henüz bilgi göndermedi)
   - trigger: state
     entity_id: !input sensorler
-    to: "off"
+    to:
+      - "off"
+      - unknown
     for: !input sure
   # Sensör bu süre boyunca çevrimdışı kalınca (pil bitmesi, bağlantı kopması)
   - trigger: state
     entity_id: !input sensorler
     to: unavailable
     for: !input sure
+    id: koptu
   # Kontrol başlarken: gece boyunca ve sabah hiç hareket olmadıysa
   - trigger: time
     at: !input baslangic
+    id: saat
+  # Home Assistant yeniden başlayınca: sayım baştan başlar
+  - trigger: homeassistant
+    event: start
+    id: acilis
 
 conditions:
-  - condition: time
-    after: !input baslangic
-    before: !input bitis
-  # Hiçbir sensör şu an hareket görmüyor ve hiçbiri son "Hareketsiz süre" içinde değişmedi
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: acilis
+      - condition: time
+        after: !input baslangic
+        before: !input bitis
   - condition: template
-    value_template: >-
-      {% set liste = expand(sensorler) %}
-      {% set sinir = now() - timedelta(seconds=sure_sn | int) %}
-      {{ liste | count > 0
-         and liste | selectattr('state', 'eq', 'on') | list | count == 0
-         and liste | selectattr('last_changed', 'gt', sinir) | list | count == 0 }}
+    value_template: "{{ trigger.id == 'acilis' or sessiz or kopan_var }}"
 
 actions:
+  # Yeniden başlatmadan sonra: süre dolana kadar bekle; bu sırada bir sensör değişirse sayımı öbür tetikleyiciler yapar
+  - if:
+      - condition: trigger
+        id: acilis
+    then:
+      - wait_for_trigger:
+          - trigger: state
+            entity_id: !input sensorler
+            to: null
+        timeout: !input sure
+      - if:
+          - condition: or
+            conditions:
+              - condition: template
+                value_template: >-
+                  {{ wait.trigger is not none or expand(sensorler) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+              - condition: not
+                conditions:
+                  - condition: time
+                    after: !input baslangic
+                    before: !input bitis
+        then:
+          - stop: "Hareket oldu ya da kontrol saatlerinin dışında"
+  # Öbür sensörler hareket gördü, yalnızca bir sensör koptu
+  - if:
+      - condition: template
+        value_template: "{{ kopan_var and not sessiz }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          title: Sensöre ulaşılamıyor
+          message: "{{ kopuk | join(', ') }}: {{ sure_metin }} boyunca ulaşılamadı. Pilini ve bağlantısını kontrol et."
+      - stop: "Sensöre ulaşılamıyor"
   - variables:
       kapali: >-
         {{ expand(sensorler) | selectattr('state', 'in', ['unavailable', 'unknown']) | map(attribute='name') | list }}

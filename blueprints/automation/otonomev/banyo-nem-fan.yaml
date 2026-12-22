@@ -4,6 +4,8 @@ blueprint:
     Banyodaki nem sensörü belirlediğin değerin üstüne çıkınca fanı çalıştırır. Nem yeniden düşüp 2 dakika öyle kalınca
     fanı kapatır. Nem bir türlü düşmezse fan en çok belirlediğin süre kadar çalışır.
     Fan bir röleye ya da akıllı prize bağlıysa röleyi ya da prizi seç.
+    Banyoda ya da yanındaki odada havasını odadan alan bacalı bir şofben, kombi ya da soba varsa kurma: fan baca gazını
+    içeri çekebilir (karbonmonoksit).
     Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/banyo-nem-fan/
   domain: automation
   author: OtonomEv

@@ -5,6 +5,7 @@ mode: queued
 triggers:
   - trigger: state
     entity_id: binary_sensor.bulasik_bitti
+    from: "off"
     to: "on"
     id: bitti
   - trigger: state

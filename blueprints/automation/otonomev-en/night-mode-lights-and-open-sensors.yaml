@@ -80,16 +80,21 @@ variables:
   butun_isiklar: !input butun_isiklar
   kapanacaklar: !input kapanacaklar
   sensorler: !input sensorler
-  acik_kalanlar: >-
+  bakilacaklar: >-
     {% if sensorler | count > 0 %}
-      {% set bakilacaklar = expand(sensorler) %}
+      {% set s = expand(sensorler) %}
     {% else %}
-      {% set bakilacaklar = states.binary_sensor
+      {% set s = states.binary_sensor
         | selectattr('attributes.device_class', 'defined')
         | selectattr('attributes.device_class', 'in', ['door', 'window', 'garage_door', 'opening'])
         | list %}
     {% endif %}
-    {{ bakilacaklar | selectattr('state', 'eq', 'on') | map(attribute='name') | list }}
+    {{ s | map(attribute='entity_id') | list }}
+  acik_kalanlar: >-
+    {{ expand(bakilacaklar) | selectattr('state', 'eq', 'on') | map(attribute='name') | sort }}
+  # Sensors with a dead battery or no connection don't count as closed.
+  bilinmeyenler: >-
+    {{ expand(bakilacaklar) | selectattr('state', 'in', ['unavailable', 'unknown']) | map(attribute='name') | sort }}
 
 actions:
   - if:
@@ -112,5 +117,6 @@ actions:
     data:
       title: Night mode
       message: >-
-        {% if acik_kalanlar | count > 0 %}Lights are off. Still open: {{ acik_kalanlar | join(', ') }}.{% else %}Lights
-        are off. All doors and windows are closed.{% endif %}
+        {% if butun_isiklar %}Lights are off. {% endif %}{% if acik_kalanlar | count > 0 %}Still open: {{ acik_kalanlar | join(', ') }}. {% endif %}{%
+        if bilinmeyenler | count > 0 %}Status unknown: {{ bilinmeyenler | join(', ') }}.{% endif %}{%
+        if acik_kalanlar | count == 0 and bilinmeyenler | count == 0 %}All doors and windows are closed.{% endif %}

@@ -10,7 +10,9 @@ triggers:
     entity_id:
       - binary_sensor.living_room_motion_sensor   # (motion sensors at your relative's home)
       - binary_sensor.kitchen_motion_sensor
-    to: "off"
+    to:
+      - "off"
+      - unknown
     for:
       hours: 3   # (inactivity duration)
   - trigger: state
@@ -22,18 +24,48 @@ triggers:
       hours: 3   # (inactivity duration)
   - trigger: time
     at: "11:00:00"   # (check start time: wake-up time + inactivity duration)
+  - trigger: homeassistant   # (when Home Assistant restarts, the count starts over)
+    event: start
+    id: acilis
 conditions:
-  - condition: time
-    after: "11:00:00"   # (check start time)
-    before: "21:00:00"   # (check end time)
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: acilis
+      - condition: time
+        after: "11:00:00"   # (check start time)
+        before: "21:00:00"   # (check end time)
   - condition: template
     value_template: >-
       {# (same sensors as above, duration matches the inactivity duration) #}
       {% set sensors = expand('binary_sensor.living_room_motion_sensor', 'binary_sensor.kitchen_motion_sensor') %}
       {% set cutoff = now() - timedelta(hours=3) %}
-      {{ sensors | selectattr('state', 'eq', 'on') | list | count == 0
+      {{ trigger.id == 'acilis'
+         or sensors | selectattr('state', 'eq', 'on') | list | count == 0
          and sensors | selectattr('last_changed', 'gt', cutoff) | list | count == 0 }}
 actions:
+  # After a restart, waits for the inactivity duration; stops if there is motion meanwhile
+  - if:
+      - condition: trigger
+        id: acilis
+    then:
+      - wait_template: >-
+          {{ expand('binary_sensor.living_room_motion_sensor', 'binary_sensor.kitchen_motion_sensor')
+             | selectattr('state', 'eq', 'on') | list | count > 0 }}
+        timeout:
+          hours: 3   # (inactivity duration)
+      - if:
+          - condition: or
+            conditions:
+              - condition: template
+                value_template: "{{ wait.completed }}"
+              - condition: not
+                conditions:
+                  - condition: time
+                    after: "11:00:00"   # (check start time)
+                    before: "21:00:00"   # (check end time)
+        then:
+          - stop: "There was motion or it is outside the check window"
   - action: notify.send_message
     target:
       entity_id: notify.phone   # (your phone's notification entity)

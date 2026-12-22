@@ -2,7 +2,7 @@ alias: Evde kimse yokken kapı açıldı
 description: >-
   Evde kimse yokken kapı açılırsa telefona bildirim gönderir; 1 dakika sonra evde hâlâ kimse yoksa sireni 2 dakika
   çalar. (OtonomEv, O39)
-mode: single
+mode: parallel
 max_exceeded: silent
 triggers:
   - trigger: state
@@ -20,6 +20,9 @@ actions:
     data:
       title: Evde kimse yokken açıldı
       message: "{{ trigger.to_state.name if trigger.to_state is defined else 'Kapı' }} açıldı, saat {{ now().strftime('%H:%M') }}."
+  # Siren zaten bekliyor ya da çalıyorsa bu kapı için yalnız bildirim gider
+  - condition: template
+    value_template: "{{ this.attributes.current | default(0) == 0 }}"
   - delay:
       seconds: 60   # (siren öncesi bekleme)
   - condition: state

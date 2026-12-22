@@ -1,6 +1,6 @@
 alias: Aylık elektrik tüketimi eşiğe yaklaştı
 description: >-
-  Bu ayki elektrik tüketimi 240 kWh'ye ulaşınca telefonuna haber verir; 300 kWh'yi aşınca ikinci bir bildirim
+  Bu ayki elektrik tüketimi 240 kWh'yi geçince telefonuna haber verir; 300 kWh'yi aşınca ikinci bir bildirim
   gönderir. Tüketim, ayda bir sıfırlanan Yardımcı Sayaç'tan okunur. (OtonomEv, O47)
 mode: queued
 triggers:
@@ -20,6 +20,12 @@ conditions:
       - condition: numeric_state
         entity_id: sensor.aylik_elektrik_tuketimi   # (yukarıdakinin aynısı)
         below: 300   # (aylık eşiğinle aynı)
+  # Ölçer kopup geri geldiyse, sayaç sıfırlandığından beri gönderilmiş bildirim yinelenmez.
+  - condition: template
+    value_template: >-
+      {{ trigger.id == 'asti' or trigger.from_state.state | default('unknown') not in ['unavailable', 'unknown']
+         or as_timestamp(this.attributes.last_triggered, 0)
+            < as_timestamp(state_attr(trigger.entity_id, 'last_reset'), now().timestamp()) }}
 actions:
   - action: notify.send_message
     target:

@@ -2,7 +2,7 @@ alias: Door opened while away
 description: >-
   Sends a notification to your phone if a door opens while nobody is home; if nobody is home 1 minute later, sounds the
   siren for 2 minutes. (OtonomEv, O39)
-mode: single
+mode: parallel
 max_exceeded: silent
 triggers:
   - trigger: state
@@ -20,6 +20,9 @@ actions:
     data:
       title: Opened while away
       message: "{{ trigger.to_state.name if trigger.to_state is defined else 'Door' }} opened at {{ now().strftime('%H:%M') }}."
+  # If the siren is already waiting or sounding, this door only sends the notification
+  - condition: template
+    value_template: "{{ this.attributes.current | default(0) == 0 }}"
   - delay:
       seconds: 60   # (delay before siren)
   - condition: state

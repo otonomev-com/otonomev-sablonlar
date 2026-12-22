@@ -28,7 +28,8 @@ blueprint:
       name: Kilitli değilse kilitle
       description: >-
         Açıksa kilitli olmayan kapıları önce kilitler ve sonucu bildirir. Kapalıysa yalnızca bildirir. Kapı aralık
-        kalmışsa kilidin dili boşa çıkabilir; kapının kapalı olduğundan emin değilsen kapalı bırak.
+        kalmışsa kilidin dili boşa çıkabilir; kapının kapalı olduğundan emin değilsen kapalı bırak. Balkon, teras ya da
+        bahçe kapısı seçiliyse açma: o saatte dışarıda biri kalabilir.
       default: false
       selector:
         boolean: {}

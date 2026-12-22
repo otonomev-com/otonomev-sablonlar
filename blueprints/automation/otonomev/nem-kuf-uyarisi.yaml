@@ -78,4 +78,4 @@ actions:
       title: Nem uzun süredir yüksek
       message: >-
         {{ trigger.to_state.name }} {{ sure_metin }} boyunca %{{ esik | int }} sınırının üstünde kaldı, şu an
-        %{{ trigger.to_state.state | float(0) | round(0) | int }}. Odayı havalandırmanın ya da nemi düşürmenin zamanı.
+        %{{ states(trigger.entity_id) | float(0) | round(0) | int }}. Odayı havalandırmanın ya da nemi düşürmenin zamanı.

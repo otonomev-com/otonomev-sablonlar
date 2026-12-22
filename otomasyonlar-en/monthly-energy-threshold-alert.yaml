@@ -1,6 +1,6 @@
 alias: Monthly electricity use nearing limit
 description: >-
-  Notifies your phone when this month's electricity use reaches 240 kWh; sends a second notification above 300 kWh.
+  Notifies your phone when this month's electricity use goes above 240 kWh; sends a second notification above 300 kWh.
   Consumption is read from a Utility Meter helper that resets monthly. (OtonomEv, O47)
 mode: queued
 triggers:
@@ -20,6 +20,12 @@ conditions:
       - condition: numeric_state
         entity_id: sensor.monthly_electricity_consumption   # (same as above)
         below: 300   # (same as your monthly limit)
+  # If the meter dropped out and came back, don't repeat an alert already sent since the last reset.
+  - condition: template
+    value_template: >-
+      {{ trigger.id == 'asti' or trigger.from_state.state | default('unknown') not in ['unavailable', 'unknown']
+         or as_timestamp(this.attributes.last_triggered, 0)
+            < as_timestamp(state_attr(trigger.entity_id, 'last_reset'), now().timestamp()) }}
 actions:
   - action: notify.send_message
     target:
@@ -28,4 +34,4 @@ actions:
       title: >-
         {{ 'Electricity use exceeded your limit' if trigger.id == 'asti' else 'Electricity use is nearing your limit' }}
       message: >-
-        Bu ay {{ states('sensor.monthly_electricity_consumption') | float(0) | round(0) | int }} kWh of electricity used this month.
+        {{ states('sensor.monthly_electricity_consumption') | float(0) | round(0) | int }} kWh of electricity used this month.

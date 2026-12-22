@@ -40,7 +40,9 @@ blueprint:
           mode: slider
     gunler:
       name: Günler
-      description: Otomasyonun çalışacağı günler.
+      description: >-
+        Işığın yanmaya başladığı günler. Uyanma saatin gece yarısına yakınsa ve ışık gece yarısından önce yanmaya
+        başlayacaksa bir önceki günü seç (ör. pazartesi 00.10 için pazar).
       default:
         - mon
         - tue

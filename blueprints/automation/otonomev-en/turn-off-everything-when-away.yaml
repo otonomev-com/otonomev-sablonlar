@@ -93,4 +93,4 @@ actions:
         target:
           entity_id: !input bildirim
         data:
-          message: Nobody is home; the lights and the devices you selected were turned off.
+          message: Nobody is home; {{ 'the lights and ' if butun_isiklar else '' }}the devices you selected were turned off.

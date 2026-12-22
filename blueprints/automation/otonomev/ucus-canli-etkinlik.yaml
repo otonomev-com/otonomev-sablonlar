@@ -261,7 +261,7 @@ variables:
       {% set is_new = has_prev and f != {} and p == {} %}
       {% set takeoff = departed and p != {} and not p_departed %}
       {% set moved = step > 0 and p != {} and not landed and arr > 0 and p_arr > 0 and arr_sch > 0
-                     and (arr - p_arr) | abs >= 120 and ((arr - arr_sch) // step) != ((p_arr - arr_sch) // step) %}
+                     and (arr - p_arr) | abs >= 120 and ((arr - arr_sch) / step) | int != ((p_arr - arr_sch) / step) | int %}
       {% set event = is_new or takeoff or moved %}
       {# A flight seen for the first time already landed shows the landed card only if it landed recently; after a
          restart or a sensor outage (no previous data) only a landing of the last 3 minutes counts, so no second card. #}

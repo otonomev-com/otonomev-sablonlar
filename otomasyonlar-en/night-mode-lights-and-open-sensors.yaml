@@ -19,10 +19,11 @@ actions:
     data:
       title: Night mode
       message: >-
-        {% set open_sensors = states.binary_sensor
-          | selectattr('state', 'eq', 'on')
+        {% set sensors = states.binary_sensor
           | selectattr('attributes.device_class', 'defined')
-          | selectattr('attributes.device_class', 'in', ['door', 'window', 'garage_door', 'opening'])
-          | map(attribute='name') | list %}
-        {% if open_sensors | count > 0 %}Lights turned off. Left open: {{ open_sensors | join(', ') }}.{% else %}Lights turned off.
-        All doors and windows are closed.{% endif %}
+          | selectattr('attributes.device_class', 'in', ['door', 'window', 'garage_door', 'opening']) | list %}
+        {% set open_sensors = sensors | selectattr('state', 'eq', 'on') | map(attribute='name') | list %}
+        {% set unknown_sensors = sensors | selectattr('state', 'in', ['unavailable', 'unknown']) | map(attribute='name') | list %}
+        Lights turned off. {% if open_sensors | count > 0 %}Left open: {{ open_sensors | join(', ') }}. {% endif %}{%
+        if unknown_sensors | count > 0 %}Status unknown: {{ unknown_sensors | join(', ') }}.{% endif %}{%
+        if open_sensors | count == 0 and unknown_sensors | count == 0 %}All doors and windows are closed.{% endif %}

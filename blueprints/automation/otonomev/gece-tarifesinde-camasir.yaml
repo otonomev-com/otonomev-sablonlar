@@ -1,9 +1,10 @@
 blueprint:
   name: Üç zamanlı tarifede ucuz saatte çamaşır makinesini çalıştır
   description: >-
-    Çamaşır makinesini akşam doldurup programını seçersin ve "Makine hazır" geçişini açarsın. Otomasyon makineyi
-    gece diliminde, seçtiğin saatte çalıştırır, geçişi kapatır ve telefonuna haber verir. Geçiş kapalıysa o gece bir
-    şey yapmaz. Üç zamanlı tarifede gece dilimi 22.00'de başlar; saati yaz saatine göre güncellenmemiş sayaçlarda
+    Çamaşır makinesini akşam doldurup programını seçersin ve "Makine hazır" geçişini açarsın. Otomasyon gece
+    diliminde, seçtiğin saatte makinenin kendi başlatma düğmesine basar, geçişi kapatır ve telefonuna haber verir.
+    Geçiş kapalıysa o gece bir şey yapmaz. Makineyi akıllı prizle başlatmak için kullanılmaz: incelediğimiz üretici
+    kılavuzları bunu yasaklıyor. Üç zamanlı tarifede gece dilimi 22.00'de başlar; saati yaz saatine göre güncellenmemiş sayaçlarda
     ekimin son pazarından martın son pazarına kadar 23.00'te başlar. Bu yüzden varsayılan saat 23.00'tür.
     Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/gece-tarifesinde-camasir/
   domain: automation
@@ -13,16 +14,14 @@ blueprint:
     min_version: "2026.11.0"
   input:
     makine:
-      name: Makineyi çalıştıran priz ya da düğme
+      name: Makinenin başlatma düğmesi
       description: >-
-        Makinenin takılı olduğu akıllı priz ya da makinenin Home Assistant'taki başlatma düğmesi. Priz seçersen
-        otomasyon onu açar; düğme seçersen ona basar.
+        Makinenin Home Assistant'taki başlatma düğmesi. Otomasyon gece bu düğmeye basar. Bazı makinelerde uzaktan
+        başlatmayı önce makinenin üstünden açman gerekir.
       selector:
         entity:
           filter:
-            - domain:
-                - switch
-                - button
+            - domain: button
     hazir:
       name: Makine hazır geçişi
       description: >-
@@ -60,7 +59,6 @@ blueprint:
 mode: single
 
 variables:
-  makine: !input makine
   gec_kurunca: !input gec_kurunca
 
 triggers:
@@ -83,17 +81,9 @@ conditions:
     value_template: "{{ trigger.id == 'saat' or gec_kurunca }}"
 
 actions:
-  - if:
-      - condition: template
-        value_template: "{{ makine.startswith('button.') }}"
-    then:
-      - action: button.press
-        target:
-          entity_id: !input makine
-    else:
-      - action: switch.turn_on
-        target:
-          entity_id: !input makine
+  - action: button.press
+    target:
+      entity_id: !input makine
   - action: input_boolean.turn_off
     target:
       entity_id: !input hazir

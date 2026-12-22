@@ -71,7 +71,7 @@ blueprint:
           unit_of_measurement: dakika
           mode: box
 
-mode: single
+mode: parallel
 max_exceeded: silent
 
 variables:
@@ -99,6 +99,9 @@ actions:
       - condition: template
         value_template: "{{ siren | count > 0 }}"
     then:
+      # Siren zaten bekliyor ya da çalıyorsa bu kapı için yalnız bildirim gider
+      - condition: template
+        value_template: "{{ this.attributes.current | default(0) == 0 }}"
       - delay:
           seconds: !input bekleme
       - condition: state

@@ -40,7 +40,9 @@ blueprint:
           mode: slider
     gunler:
       name: Days
-      description: Days of the week when the automation should run.
+      description: >-
+        Days on which the light starts to turn on. If your wake-up time is just after midnight and the light has to start
+        before midnight, select the previous day (e.g., Sunday for 00:10 on Monday).
       default:
         - mon
         - tue

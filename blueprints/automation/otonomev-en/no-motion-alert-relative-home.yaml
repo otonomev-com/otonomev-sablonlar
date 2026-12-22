@@ -73,6 +73,7 @@ max_exceeded: silent
 variables:
   sensorler: !input sensorler
   sure: !input sure
+  bitis: !input bitis
   geri_bildirim: !input geri_bildirim
   sure_sn: >-
     {{ (sure.hours | default(0) | int) * 3600 + (sure.minutes | default(0) | int) * 60
@@ -80,36 +81,94 @@ variables:
   sure_metin: >-
     {% set s = sure.hours | default(0) | int %}{% set d = sure.minutes | default(0) | int %}
     {{ (((s ~ ' h') if s else '') ~ (' ' if s and d else '') ~ ((d ~ ' min') if d else '')) or 'A while' }}
+  # No sensor currently detects motion and none changed within the inactivity duration
+  sessiz: >-
+    {% set liste = expand(sensorler) %}
+    {% set sinir = now() - timedelta(seconds=sure_sn | int) %}
+    {{ liste | count > 0
+       and liste | selectattr('state', 'eq', 'on') | list | count == 0
+       and liste | selectattr('last_changed', 'gt', sinir) | list | count == 0 }}
+  # Sensors that have been unavailable for this duration
+  kopuk: >-
+    {{ expand(sensorler) | selectattr('state', 'eq', 'unavailable')
+       | selectattr('last_changed', 'lt', now() - timedelta(seconds=sure_sn | int - 5)) | map(attribute='name') | list }}
+  # A lost sensor is reported once: when its time is up, or at check window start if that was overnight
+  kopan_var: >-
+    {% set dun_bitis = today_at(bitis) - timedelta(days=1, seconds=sure_sn | int) %}
+    {{ trigger.id == 'koptu' or (trigger.id == 'saat' and kopuk | count > 0
+       and expand(sensorler) | selectattr('state', 'eq', 'unavailable')
+           | selectattr('last_changed', 'gt', dun_bitis) | list | count > 0) }}
 
 triggers:
-  # When the last active sensor stays clear for this duration
+  # When the last active sensor stays clear for this duration (unknown: no report yet since the restart)
   - trigger: state
     entity_id: !input sensorler
-    to: "off"
+    to:
+      - "off"
+      - unknown
     for: !input sure
   # When a sensor stays unavailable for this duration (dead battery, lost connection)
   - trigger: state
     entity_id: !input sensorler
     to: unavailable
     for: !input sure
+    id: koptu
   # At check window start: if there was no motion overnight and all morning
   - trigger: time
     at: !input baslangic
+    id: saat
+  # When Home Assistant restarts: the count starts over
+  - trigger: homeassistant
+    event: start
+    id: acilis
 
 conditions:
-  - condition: time
-    after: !input baslangic
-    before: !input bitis
-  # No sensor currently detects motion and none changed within the inactivity duration
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: acilis
+      - condition: time
+        after: !input baslangic
+        before: !input bitis
   - condition: template
-    value_template: >-
-      {% set liste = expand(sensorler) %}
-      {% set sinir = now() - timedelta(seconds=sure_sn | int) %}
-      {{ liste | count > 0
-         and liste | selectattr('state', 'eq', 'on') | list | count == 0
-         and liste | selectattr('last_changed', 'gt', sinir) | list | count == 0 }}
+    value_template: "{{ trigger.id == 'acilis' or sessiz or kopan_var }}"
 
 actions:
+  # After a restart: wait for the duration; if a sensor changes meanwhile, the other triggers do the counting
+  - if:
+      - condition: trigger
+        id: acilis
+    then:
+      - wait_for_trigger:
+          - trigger: state
+            entity_id: !input sensorler
+            to: null
+        timeout: !input sure
+      - if:
+          - condition: or
+            conditions:
+              - condition: template
+                value_template: >-
+                  {{ wait.trigger is not none or expand(sensorler) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+              - condition: not
+                conditions:
+                  - condition: time
+                    after: !input baslangic
+                    before: !input bitis
+        then:
+          - stop: "There was motion or it is outside the check window"
+  # The other sensors saw motion; only a sensor has dropped off
+  - if:
+      - condition: template
+        value_template: "{{ kopan_var and not sessiz }}"
+    then:
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          title: Sensor unavailable
+          message: "{{ kopuk | join(', ') }}: unavailable for {{ sure_metin }}. Check the battery and the connection."
+      - stop: "Sensor unavailable"
   - variables:
       kapali: >-
         {{ expand(sensorler) | selectattr('state', 'in', ['unavailable', 'unknown']) | map(attribute='name') | list }}

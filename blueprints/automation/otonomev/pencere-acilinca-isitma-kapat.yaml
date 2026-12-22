@@ -88,7 +88,8 @@ actions:
       - condition: template
         value_template: "{{ geri_ac }}"
     then:
-      - wait_template: "{{ pencereler | select('is_state', 'on') | list | count == 0 }}"
+      # Bağlantısı kopan sensör kapalı sayılmaz
+      - wait_template: "{{ pencereler | reject('is_state', 'off') | list | count == 0 }}"
       - action: scene.turn_on
         target:
           entity_id: "scene.{{ sahne_kimligi }}"

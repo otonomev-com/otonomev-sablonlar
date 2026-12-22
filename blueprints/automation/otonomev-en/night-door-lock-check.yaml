@@ -29,7 +29,8 @@ blueprint:
       name: Lock if not locked
       description: >-
         If on, locks any unlocked door first and reports the result. If off, only notifies. If the door is ajar, the
-        bolt may extend into empty air; leave this off unless you are sure the door is closed.
+        bolt may extend into empty air; leave this off unless you are sure the door is closed. Do not turn it on if a
+        balcony, terrace or garden door is selected: someone could be left outside.
       default: false
       selector:
         boolean: {}

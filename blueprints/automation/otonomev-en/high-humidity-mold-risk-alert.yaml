@@ -78,4 +78,4 @@ actions:
       title: Humidity has been high for a long time
       message: >-
         {{ trigger.to_state.name }} has stayed above {{ esik | int }}% for {{ sure_metin }}; it is now
-        {{ trigger.to_state.state | float(0) | round(0) | int }}%. Time to air out the room or lower the humidity.
+        {{ states(trigger.entity_id) | float(0) | round(0) | int }}%. Time to air out the room or lower the humidity.

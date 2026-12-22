@@ -184,6 +184,10 @@ variables:
   finished: >-
     {{ trigger.id == 'job' and from_s is not none and from_s | lower in run_list
        and to_s not in [none, 'unknown', 'unavailable'] and to_s | lower not in run_list }}
+  # The job ended while the entity was unavailable: the card is just taken down.
+  ended_away: >-
+    {{ trigger.id == 'job' and from_s in ['unknown', 'unavailable']
+       and to_s not in [none, 'unknown', 'unavailable'] and to_s | lower not in run_list }}
   now_ts: "{{ now().timestamp() | int }}"
   name: >-
     {{ title_in if title_in | trim != '' else (state_attr(job_entity, 'friendly_name') or job_entity) }}
@@ -237,7 +241,7 @@ conditions:
   # Ticks only matter while the job runs, when there is something that changes, once per window.
   - condition: template
     value_template: >-
-      {{ (trigger.id == 'job' and (started or finished or (running and (to_s != from_s or is_timer))))
+      {{ (trigger.id == 'job' and (started or finished or ended_away or (running and (to_s != from_s or is_timer))))
          or (trigger.id == 'tick' and running and card.has_live and new_window) }}
 
 actions:
@@ -265,6 +269,18 @@ actions:
               {{ s is not none and s.state not in ['unknown', 'unavailable']
                  and s.state | lower not in run_list
                  and (now() - s.last_changed).total_seconds() >= (done_minutes | int(0)) * 60 - 5 }}
+          - repeat:
+              for_each: "{{ services }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    message: clear_notification
+                    data:
+                      tag: "{{ tag }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ ended_away }}"
+        sequence:
           - repeat:
               for_each: "{{ services }}"
               sequence:

@@ -1,9 +1,10 @@
 blueprint:
   name: Run the washing machine in the cheap night period of a three-rate tariff
   description: >-
-    Load the washing machine in the evening, pick its program and turn on the "Machine ready" toggle. The automation
-    starts the machine in the night period at the time you choose, turns the toggle off and notifies your phone. If the
-    toggle is off, it does nothing that night. In Türkiye's three-rate electricity tariff the night period starts at
+    Load the washing machine in the evening, pick its program and turn on the "Machine ready" toggle. In the night
+    period, at the time you choose, the automation presses the machine's own start button, turns the toggle off and
+    notifies your phone. If the toggle is off, it does nothing that night. It is not for starting the machine with a
+    smart plug: the manufacturers' manuals we checked forbid that. In Türkiye's three-rate electricity tariff the night period starts at
     22:00; on meters whose clock is not adjusted for daylight saving time it starts at 23:00 from the last Sunday of
     October to the last Sunday of March. That is why the default time is 23:00.
     Guide and troubleshooting: https://otonomev.com/en/automations/run-washing-machine-off-peak-tariff/
@@ -14,16 +15,14 @@ blueprint:
     min_version: "2026.11.0"
   input:
     makine:
-      name: Plug or button that starts the machine
+      name: The machine's start button
       description: >-
-        The smart plug the machine is plugged into, or the machine's start button in Home Assistant. If you pick a
-        plug, the automation turns it on; if you pick a button, it presses it.
+        The machine's start button in Home Assistant. The automation presses it at night. On some machines you first
+        have to enable remote start on the machine itself.
       selector:
         entity:
           filter:
-            - domain:
-                - switch
-                - button
+            - domain: button
     hazir:
       name: Machine ready toggle
       description: >-
@@ -61,7 +60,6 @@ blueprint:
 mode: single
 
 variables:
-  makine: !input makine
   gec_kurunca: !input gec_kurunca
 
 triggers:
@@ -84,17 +82,9 @@ conditions:
     value_template: "{{ trigger.id == 'saat' or gec_kurunca }}"
 
 actions:
-  - if:
-      - condition: template
-        value_template: "{{ makine.startswith('button.') }}"
-    then:
-      - action: button.press
-        target:
-          entity_id: !input makine
-    else:
-      - action: switch.turn_on
-        target:
-          entity_id: !input makine
+  - action: button.press
+    target:
+      entity_id: !input makine
   - action: input_boolean.turn_off
     target:
       entity_id: !input hazir

@@ -19,10 +19,11 @@ actions:
     data:
       title: Gece modu
       message: >-
-        {% set acik = states.binary_sensor
-          | selectattr('state', 'eq', 'on')
+        {% set sensorler = states.binary_sensor
           | selectattr('attributes.device_class', 'defined')
-          | selectattr('attributes.device_class', 'in', ['door', 'window', 'garage_door', 'opening'])
-          | map(attribute='name') | list %}
-        {% if acik | count > 0 %}Işıklar kapandı. Açık kalan: {{ acik | join(', ') }}.{% else %}Işıklar kapandı.
-        Bütün kapı ve pencereler kapalı.{% endif %}
+          | selectattr('attributes.device_class', 'in', ['door', 'window', 'garage_door', 'opening']) | list %}
+        {% set acik = sensorler | selectattr('state', 'eq', 'on') | map(attribute='name') | list %}
+        {% set bilinmeyen = sensorler | selectattr('state', 'in', ['unavailable', 'unknown']) | map(attribute='name') | list %}
+        Işıklar kapandı. {% if acik | count > 0 %}Açık kalan: {{ acik | join(', ') }}. {% endif %}{%
+        if bilinmeyen | count > 0 %}Durumu bilinmeyen: {{ bilinmeyen | join(', ') }}.{% endif %}{%
+        if acik | count == 0 and bilinmeyen | count == 0 %}Bütün kapı ve pencereler kapalı.{% endif %}

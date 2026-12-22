@@ -2,7 +2,7 @@ blueprint:
   name: Akşam yemeğinden sonra mutfağı robot süpürgeye süpürt
   description: >-
     Akşam belirlediğin saatler arasında mutfakta uzun süre biri bulunduktan sonra mutfak boşalınca robot süpürgeye
-    yalnızca mutfağı (ya da seçtiğin odaları) süpürtür. Günde en çok bir kez çalışır. Süpürge yuvasında değilse bir şey
+    yalnızca mutfağı (ya da seçtiğin odaları) süpürtür. Bir kez çalışınca 12 saat yeniden çalışmaz. Süpürge yuvasında değilse bir şey
     yapmaz. Kısa mutfak ziyaretlerinde (bir bardak su almak gibi) çalışmaz.
     Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/yemek-sonrasi-mutfak-supurme/
   domain: automation
@@ -106,10 +106,10 @@ conditions:
     condition: template
     value_template: >-
       {{ (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds() >= en_az_sure * 60 }}
-  - alias: Bugün daha önce çalışmadı
+  - alias: Son 12 saatte çalışmadı
     condition: template
     value_template: >-
-      {{ this.attributes.last_triggered is none or as_local(this.attributes.last_triggered).date() != now().date() }}
+      {{ this.attributes.last_triggered is none or now() - this.attributes.last_triggered > timedelta(hours=12) }}
   - alias: Süpürge yuvasında
     condition: state
     entity_id: !input supurge

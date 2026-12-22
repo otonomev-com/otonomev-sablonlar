@@ -19,5 +19,5 @@ actions:
     data:
       title: Humidity high for too long
       message: >-
-        {{ trigger.to_state.name }} has been above the threshold for a long time, currently {{ trigger.to_state.state | float(0) | round(0) | int }}%.
+        {{ trigger.to_state.name }} has been above the threshold for a long time, currently {{ states(trigger.entity_id) | float(0) | round(0) | int }}%.
         Time to ventilate the room or reduce humidity.

@@ -89,6 +89,12 @@ conditions:
   - condition: template
     value_template: >-
       {{ (trigger.id == 'yaklasti' and kwh < esik) or (trigger.id == 'asti' and asinca) }}
+  # If the meter dropped out and came back, don't repeat an alert already sent since the last reset.
+  - condition: template
+    value_template: >-
+      {{ trigger.id == 'asti' or trigger.from_state.state | default('unknown') not in ['unavailable', 'unknown']
+         or as_timestamp(this.attributes.last_triggered, 0)
+            < as_timestamp(state_attr(tuketim, 'last_reset'), now().timestamp()) }}
 
 actions:
   - choose:

@@ -1,7 +1,7 @@
 alias: Gece tarifesinde çamaşır makinesini çalıştır
 description: >-
-  "Makine hazır" geçişi açıksa çamaşır makinesinin prizini saat 23.00'te açar, geçişi kapatır ve telefonuna haber
-  verir. Geçişi 23.00'ten sonra, 06.00'dan önce açarsan makine hemen çalışır. (OtonomEv, O31)
+  "Makine hazır" geçişi açıksa saat 23.00'te çamaşır makinesinin başlatma düğmesine basar, geçişi kapatır ve
+  telefonuna haber verir. Geçişi 23.00'ten sonra, 06.00'dan önce açarsan makine hemen çalışır. (OtonomEv, O31)
 mode: single
 triggers:
   - trigger: time
@@ -19,9 +19,9 @@ conditions:
     after: "23:00:00"   # (başlama saatiyle aynı)
     before: "06:00:00"   # (gece diliminin bittiği saat)
 actions:
-  - action: switch.turn_on
+  - action: button.press
     target:
-      entity_id: switch.camasir_makinesi_prizi   # (makinenin takılı olduğu prizin varlık kimliği)
+      entity_id: button.camasir_makinesi_baslat   # (makinenin başlatma düğmesinin varlık kimliği)
   - action: input_boolean.turn_off
     target:
       entity_id: input_boolean.makine_hazir   # (yukarıdakinin aynısı)

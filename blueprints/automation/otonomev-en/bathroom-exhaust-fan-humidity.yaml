@@ -5,6 +5,8 @@ blueprint:
     humidity drops back down and stays there for 2 minutes. If humidity does not drop, the fan runs at most for the
     maximum duration you set.
     If the fan is wired to a relay or smart plug, select that relay or smart plug.
+    Do not use it if there is an open-flued water heater, boiler or stove in the bathroom or the room next to it: the fan
+    can draw flue gas back in (carbon monoxide).
     Guide and troubleshooting: https://otonomev.com/en/automations/bathroom-exhaust-fan-humidity/
   domain: automation
   author: OtonomEv

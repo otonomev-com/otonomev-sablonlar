@@ -92,4 +92,4 @@ actions:
         target:
           entity_id: !input bildirim
         data:
-          message: Evde kimse kalmadı; ışıklar ve seçtiğin cihazlar kapatıldı.
+          message: Evde kimse kalmadı; {{ 'ışıklar ve ' if butun_isiklar else '' }}seçtiğin cihazlar kapatıldı.
