@@ -1,0 +1,130 @@
+blueprint:
+  name: "Parti modu: ışıkların rengi yavaşça dolaşsın"
+  description: >-
+    Parti modu anahtarı açılınca renkli ışıklar yavaşça renk değiştirir; her ampul başka bir renkten başlar. Anahtar
+    kapanınca ya da süre dolunca ışıklar partiden önceki hâline döner.
+    Renkler yavaş değişir. Hızlı yanıp sönen ışık, ışığa duyarlı epilepsisi olan kişilerde nöbete yol açabilir; süreyi kısaltma.
+    Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/parti-modu-renkler/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/parti-modu-renkler.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    anahtar:
+      name: Parti modu anahtarı
+      description: Partiyi başlatıp bitirecek Geçiş yardımcısı.
+      selector:
+        entity:
+          filter:
+            - domain: input_boolean
+    isiklar:
+      name: Renkli ışıklar
+      description: Rengi değişecek ışıklar. Gruptaki ampulleri tek tek seç; her biri ayrı bir renk alır.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    sure:
+      name: Renk süresi
+      description: Yeni renge kaç saniyede bir geçileceği. Geçişin kendisi bu sürenin yarısı kadar sürer.
+      default: 20
+      selector:
+        number:
+          min: 10
+          max: 600
+          step: 5
+          unit_of_measurement: saniye
+          mode: box
+    parlaklik:
+      name: Parlaklık
+      description: Parti süresince ışıkların parlaklığı.
+      default: 60
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    en_uzun:
+      name: En uzun süre
+      description: Anahtar açık unutulursa parti bu süre sonunda kendiliğinden biter.
+      default: 4
+      selector:
+        number:
+          min: 1
+          max: 24
+          step: 1
+          unit_of_measurement: saat
+          mode: box
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input anahtar
+    from: "off"
+    to: "on"
+
+variables:
+  anahtar: !input anahtar
+  isiklar: !input isiklar
+  sure: !input sure
+  en_uzun: !input en_uzun
+  ulasilan: "{{ isiklar | select('is_state', ['on', 'off']) | list }}"
+  sahne: "parti_oncesi_{{ this.entity_id.split('.')[1] }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ ulasilan | count > 0 }}"
+
+actions:
+  # Işıkların partiden önceki hâlini sakla
+  - action: scene.create
+    data:
+      scene_id: "{{ sahne }}"
+      snapshot_entities: "{{ ulasilan }}"
+  - repeat:
+      sequence:
+        - variables:
+            adim: "{{ repeat.index }}"
+        - repeat:
+            for_each: "{{ ulasilan }}"
+            sequence:
+              # Parti sırasında elle söndürülen ışık yeniden yakılmaz
+              - if:
+                  - condition: template
+                    value_template: "{{ adim == 1 or is_state(repeat.item, 'on') }}"
+                then:
+                  - action: light.turn_on
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ repeat.item }}"
+                    data:
+                      hs_color:
+                        - "{{ (adim * 40 + repeat.index * 360 / (ulasilan | count)) | int % 360 }}"
+                        - 90
+                      brightness_pct: !input parlaklik
+                      transition: "{{ sure / 2 }}"
+        - wait_template: "{{ not is_state(anahtar, 'on') }}"
+          timeout:
+            seconds: !input sure
+      until:
+        - condition: template
+          value_template: "{{ not is_state(anahtar, 'on') or adim * sure >= en_uzun * 3600 }}"
+  # Eski hâline döndür
+  - action: scene.turn_on
+    continue_on_error: true
+    target:
+      entity_id: "scene.{{ sahne }}"
+    data:
+      transition: 3
+  - action: scene.delete
+    continue_on_error: true
+    target:
+      entity_id: "scene.{{ sahne }}"
+  - action: input_boolean.turn_off
+    target:
+      entity_id: !input anahtar

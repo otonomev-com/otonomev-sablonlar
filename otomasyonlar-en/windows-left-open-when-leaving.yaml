@@ -1,0 +1,29 @@
+alias: Windows left open
+description: When the last person leaves, sends the names of open windows and doors to your phone. (OtonomEv, O62)
+mode: single
+triggers:
+  - trigger: state
+    entity_id: zone.home   # (the "Home" zone, which counts how many people are home)
+    to: "0"
+    for:
+      minutes: 2   # (minutes to wait after the last person leaves)
+conditions:
+  - condition: template
+    value_template: "{{ trigger.from_state is not none and trigger.from_state.state | int(0) > 0 }}"
+actions:
+  - variables:
+      pencereler:
+        - binary_sensor.salon_penceresi   # (your own window and door sensors; one or more lines)
+        - binary_sensor.mutfak_penceresi
+        - binary_sensor.balkon_kapisi
+      acik: "{{ expand(pencereler) | selectattr('state', 'eq', 'on') | map(attribute='name') | join(', ') }}"
+      bilinmeyen: "{{ expand(pencereler) | rejectattr('state', 'in', ['on', 'off']) | map(attribute='name') | join(', ') }}"
+  - condition: template
+    value_template: "{{ acik | length > 0 or bilinmeyen | length > 0 }}"
+  - action: notify.send_message
+    target:
+      entity_id: notify.telefon   # (your phone's notification entity)
+    data:
+      message: >-
+        {% if acik %}Left open: {{ acik }}.{% endif %}
+        {% if bilinmeyen %}Status unknown: {{ bilinmeyen }}.{% endif %}

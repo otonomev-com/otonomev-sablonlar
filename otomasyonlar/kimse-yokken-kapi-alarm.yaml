@@ -14,7 +14,9 @@ conditions:
     entity_id: zone.home
     state: "0"   # (evdeki kişi sayısı; 0 = evde kimse yok)
 actions:
+  # İnternet kesikken bildirim gönderilemez; siren yine de çalar
   - action: notify.send_message
+    continue_on_error: true
     target:
       entity_id: notify.telefon   # (telefonunun bildirim varlığı)
     data:

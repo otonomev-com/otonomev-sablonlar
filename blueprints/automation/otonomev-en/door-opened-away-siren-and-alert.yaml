@@ -76,6 +76,7 @@ mode: parallel
 max_exceeded: silent
 
 variables:
+  sensorler: !input sensorler
   siren: !input siren
 
 triggers:
@@ -83,14 +84,64 @@ triggers:
     entity_id: !input sensorler
     from: "off"
     to: "on"
+  # A door opened while Home Assistant was off does not fire the trigger above; the doors are checked at startup
+  - trigger: homeassistant
+    id: acilis
+    event: start
+  # A sensor can also connect after Home Assistant; a door that connects as open is only reported in the first 10 minutes
+  - trigger: state
+    id: baglandi
+    entity_id: !input sensorler
+    from:
+      - unavailable
+      - unknown
+    to: "on"
 
 conditions:
   - condition: state
     entity_id: zone.home
     state: "0"
+  - condition: template
+    value_template: "{{ trigger.id != 'baglandi' or now() - as_datetime(this.last_changed) < timedelta(minutes=10) }}"
 
 actions:
+  # At startup it is unknown when the door was opened, so it is only reported and the siren stays off
+  - if:
+      - condition: trigger
+        id:
+          - acilis
+          - baglandi
+    then:
+      - variables:
+          aciklar: >-
+            {{ [trigger.to_state.name] if trigger.id == 'baglandi'
+               else expand(sensorler) | selectattr('state', 'eq', 'on') | map(attribute='name') | list }}
+          calanlar: "{{ siren | select('is_state', 'on') | list if trigger.id == 'acilis' else [] }}"
+      - if:
+          - condition: template
+            value_template: "{{ aciklar | count > 0 }}"
+        then:
+          - action: notify.send_message
+            continue_on_error: true
+            target:
+              entity_id: !input bildirim
+            data:
+              title: Open while nobody is home
+              message: "Open: {{ aciklar | join(', ') }}. It may have been opened while Home Assistant was off."
+      # If Home Assistant restarted while the siren was sounding, the siren is still on; it is turned off after its set time
+      - if:
+          - condition: template
+            value_template: "{{ calanlar | count > 0 }}"
+        then:
+          - delay:
+              minutes: !input sure
+          - action: siren.turn_off
+            target:
+              entity_id: "{{ calanlar }}"
+      - stop: Startup check finished
+  # If the internet is down, the notification cannot be sent; the siren still sounds
   - action: notify.send_message
+    continue_on_error: true
     target:
       entity_id: !input bildirim
     data:

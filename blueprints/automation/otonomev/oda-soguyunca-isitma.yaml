@@ -63,6 +63,7 @@ blueprint:
           mode: box
 
 mode: single
+max_exceeded: silent
 
 triggers:
   - trigger: numeric_state
@@ -70,16 +71,39 @@ triggers:
     below: !input acilma_sicakligi
     for:
       minutes: !input sure
+  # Oda, Home Assistant açılırken zaten soğuksa yukarıdaki tetikleyici çalışmaz (ör. elektrik kesintisinde soğuyan ev)
+  - trigger: homeassistant
+    id: acilis
+    event: start
 
 variables:
   isiticilar: !input isiticilar
-  kapalilar: "{{ isiticilar | select('is_state', 'off') | list }}"
 
 conditions:
   - condition: template
-    value_template: "{{ kapalilar | count > 0 }}"
+    value_template: "{{ trigger.id == 'acilis' or isiticilar | select('is_state', 'off') | list | count > 0 }}"
 
 actions:
+  # Açılışta sensör ve vana daha geç bağlanabilir; bekleme süresi dolunca sıcaklığa bir kez bakılır
+  - if:
+      - condition: trigger
+        id: acilis
+    then:
+      - delay:
+          minutes: !input sure
+      - wait_template: "{{ isiticilar | reject('has_value') | list | count == 0 }}"
+        timeout: "00:10:00"
+  - condition: or
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.id != 'acilis' }}"
+      - condition: numeric_state
+        entity_id: !input sicaklik_sensoru
+        below: !input acilma_sicakligi
+  - variables:
+      kapalilar: "{{ isiticilar | select('is_state', 'off') | list }}"
+  - condition: template
+    value_template: "{{ kapalilar | count > 0 }}"
   - action: climate.set_temperature
     target:
       entity_id: "{{ kapalilar }}"

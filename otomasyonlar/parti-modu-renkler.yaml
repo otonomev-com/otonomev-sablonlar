@@ -1,0 +1,62 @@
+alias: Parti modu
+description: Parti modu açılınca renkli ışıklar yavaşça renk değiştirir, kapanınca eski hâline döner. (OtonomEv, O80)
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: input_boolean.parti_modu   # (oluşturduğun Geçiş yardımcısı)
+    from: "off"
+    to: "on"
+conditions: []
+actions:
+  - variables:
+      isiklar:
+        - light.salon   # (renkli ışıklarının varlık kimlikleri)
+        - light.lambader
+      ulasilan: "{{ isiklar | select('is_state', ['on', 'off']) | list }}"
+  - condition: template   # (hiçbir ışığa ulaşılamıyorsa dur)
+    value_template: "{{ ulasilan | count > 0 }}"
+  - action: scene.create
+    data:
+      scene_id: parti_oncesi
+      snapshot_entities: "{{ ulasilan }}"
+  - repeat:
+      sequence:
+        - variables:
+            adim: "{{ repeat.index }}"
+        - repeat:
+            for_each: "{{ ulasilan }}"
+            sequence:
+              - if:
+                  - condition: template   # (parti sırasında elle söndürülen ışık yeniden yakılmaz)
+                    value_template: "{{ adim == 1 or is_state(repeat.item, 'on') }}"
+                then:
+                  - action: light.turn_on
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ repeat.item }}"
+                    data:
+                      hs_color:
+                        - "{{ (adim * 40 + repeat.index * 360 / (ulasilan | count)) | int % 360 }}"
+                        - 90
+                      brightness_pct: 60   # (parlaklık, yüzde)
+                      transition: 10   # (renk geçişi kaç saniye sürsün; kısaltma)
+        - wait_template: "{{ not is_state('input_boolean.parti_modu', 'on') }}"   # (yukarıdaki yardımcının aynısı)
+          timeout:
+            seconds: 20   # (kaç saniyede bir yeni renk; kısaltma)
+      until:
+        - condition: template   # (720 renk x 20 saniye = en çok 4 saat)
+          value_template: "{{ not is_state('input_boolean.parti_modu', 'on') or adim >= 720 }}"
+  - action: scene.turn_on
+    continue_on_error: true
+    target:
+      entity_id: scene.parti_oncesi
+    data:
+      transition: 3
+  - action: scene.delete
+    continue_on_error: true
+    target:
+      entity_id: scene.parti_oncesi
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.parti_modu   # (yukarıdaki yardımcının aynısı)

@@ -47,7 +47,7 @@ blueprint:
           filter:
             - domain: notify
 
-mode: queued
+mode: parallel
 max_exceeded: silent
 
 triggers:
@@ -57,10 +57,48 @@ triggers:
     to: "on"
     for:
       minutes: !input sure
+  # Home Assistant açılırken kapı zaten açıksa yukarıdaki sayım başlamaz; süre açılıştan sayılır
+  - trigger: homeassistant
+    id: acilis
+    event: start
+  # Sensör Home Assistant'tan sonra da bağlanabilir; açık olarak bağlanan kapı yalnız açılıştan sonraki dakikalarda sayılır
+  - trigger: state
+    id: baglandi
+    entity_id: !input sensorler
+    from:
+      - unavailable
+      - unknown
+    to: "on"
+    for:
+      minutes: !input sure
+
+variables:
+  sensorler: !input sensorler
+  sure: !input sure
+
+conditions:
+  - condition: template
+    value_template: "{{ trigger.id != 'acilis' or sensorler | select('is_state', 'on') | list | count > 0 }}"
+  - condition: template
+    value_template: >-
+      {{ trigger.id != 'baglandi' or now() - as_datetime(this.last_changed) < timedelta(minutes=sure | int + 10) }}
 
 actions:
+  # Açılışta süre kadar beklenir ve bu sürede hiç kapanmayanlar bildirilir
+  - if:
+      - condition: trigger
+        id: acilis
+    then:
+      - delay:
+          minutes: !input sure
+  - variables:
+      aciklar: >-
+        {{ [trigger.to_state.name] if trigger.to_state is defined else expand(sensorler) | selectattr('state', 'eq', 'on')
+           | selectattr('last_changed', 'lt', now() - timedelta(minutes=sure | int)) | map(attribute='name') | list }}
+  - condition: template
+    value_template: "{{ aciklar | count > 0 }}"
   - action: notify.send_message
     target:
       entity_id: !input bildirim
     data:
-      message: "{{ trigger.to_state.name }} açık kaldı."
+      message: "{{ aciklar | join(', ') }} açık kaldı."

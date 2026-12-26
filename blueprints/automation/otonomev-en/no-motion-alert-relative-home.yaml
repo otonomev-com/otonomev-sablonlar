@@ -173,6 +173,7 @@ actions:
       kapali: >-
         {{ expand(sensorler) | selectattr('state', 'in', ['unavailable', 'unknown']) | map(attribute='name') | list }}
   - action: notify.send_message
+    continue_on_error: true
     target:
       entity_id: !input bildirim
     data:

@@ -1,0 +1,62 @@
+alias: Party mode
+description: When party mode turns on, color lights slowly change color; when it turns off, they go back to how they were. (OtonomEv, O80)
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: input_boolean.parti_modu   # (the Toggle helper you created)
+    from: "off"
+    to: "on"
+conditions: []
+actions:
+  - variables:
+      isiklar:
+        - light.salon   # (entity IDs of your color lights)
+        - light.lambader
+      ulasilan: "{{ isiklar | select('is_state', ['on', 'off']) | list }}"
+  - condition: template   # (stop if no light can be reached)
+    value_template: "{{ ulasilan | count > 0 }}"
+  - action: scene.create
+    data:
+      scene_id: parti_oncesi
+      snapshot_entities: "{{ ulasilan }}"
+  - repeat:
+      sequence:
+        - variables:
+            adim: "{{ repeat.index }}"
+        - repeat:
+            for_each: "{{ ulasilan }}"
+            sequence:
+              - if:
+                  - condition: template   # (a light turned off by hand during the party stays off)
+                    value_template: "{{ adim == 1 or is_state(repeat.item, 'on') }}"
+                then:
+                  - action: light.turn_on
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ repeat.item }}"
+                    data:
+                      hs_color:
+                        - "{{ (adim * 40 + repeat.index * 360 / (ulasilan | count)) | int % 360 }}"
+                        - 90
+                      brightness_pct: 60   # (brightness, percent)
+                      transition: 10   # (color transition in seconds; do not shorten)
+        - wait_template: "{{ not is_state('input_boolean.parti_modu', 'on') }}"   # (same helper as above)
+          timeout:
+            seconds: 20   # (seconds until the next color; do not shorten)
+      until:
+        - condition: template   # (720 colors x 20 seconds = 4 hours at most)
+          value_template: "{{ not is_state('input_boolean.parti_modu', 'on') or adim >= 720 }}"
+  - action: scene.turn_on
+    continue_on_error: true
+    target:
+      entity_id: scene.parti_oncesi
+    data:
+      transition: 3
+  - action: scene.delete
+    continue_on_error: true
+    target:
+      entity_id: scene.parti_oncesi
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.parti_modu   # (same helper as above)

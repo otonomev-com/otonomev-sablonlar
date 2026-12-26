@@ -9,18 +9,18 @@ triggers:
       - binary_sensor.kitchen_smoke   # (entity IDs of your smoke detectors)
       - binary_sensor.living_room_smoke
     to: "on"
-    id: duman
+    id: smoke
   - trigger: state
     entity_id:
       - binary_sensor.kitchen_gas   # (entity IDs of gas and CO detectors; delete this trigger if you have none)
       - binary_sensor.hallway_carbon_monoxide
     to: "on"
-    id: gaz
+    id: gas
 conditions: []
 actions:
   - if:
       - condition: trigger
-        id: duman
+        id: smoke
     then:
       - action: light.turn_on
         continue_on_error: true   # (the notification is sent even if a light fails)
@@ -32,5 +32,7 @@ actions:
     target:
       entity_id: notify.phone   # (your phone's notify entity)
     data:
-      title: "{{ 'Smoke detected!' if trigger.id == 'duman' else 'Gas detected!' }}"
+      title: >-
+        {{ 'Smoke' if trigger.id == 'smoke' else 'Carbon monoxide' if is_state_attr(trigger.entity_id, 'device_class',
+        'carbon_monoxide') else 'Gas' }} detected!
       message: "{{ trigger.to_state.name }} is raising an alarm."

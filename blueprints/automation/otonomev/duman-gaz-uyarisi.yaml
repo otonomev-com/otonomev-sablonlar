@@ -42,37 +42,68 @@ blueprint:
       selector:
         boolean: {}
 
-mode: queued
+mode: parallel
 max_exceeded: silent
 
 triggers:
   - trigger: state
     entity_id: !input dedektorler
     to: "on"
+  # Home Assistant kapalıyken başlayan alarm yukarıdaki tetikleyiciyi çalıştırmaz; açılışta dedektörlere bakılır.
+  - trigger: homeassistant
+    id: acilis
+    event: start
 
 variables:
+  dedektorler: !input dedektorler
   isiklari_ac: !input isiklari_ac
-  tur: "{{ state_attr(trigger.entity_id, 'device_class') }}"
-  isik_acilsin: "{{ isiklari_ac and tur == 'smoke' }}"
-  ad: >-
-    {% if tur == 'smoke' %}duman{% elif tur == 'carbon_monoxide' %}karbonmonoksit{% else %}gaz{% endif %}
+
+conditions:
+  # Açılışta yalnızca o anda alarm veren dedektör varsa çalışır
+  - condition: template
+    value_template: "{{ trigger.id != 'acilis' or dedektorler | select('is_state', 'on') | list | count > 0 }}"
 
 actions:
-  # Bildirim ve ışıklar aynı anda başlar; biri hata verse ya da gecikse öbürü beklemez.
-  - parallel:
-      - action: notify.send_message
-        target:
-          entity_id: !input bildirim
-        data:
-          title: "{{ ad | capitalize }} algılandı!"
-          message: >-
-            {{ trigger.to_state.name }} {{ ad }} algıladı.{% if isik_acilsin %} Bütün ışıklar açılıyor.{% endif %}
-      - if:
-          - condition: template
-            value_template: "{{ isik_acilsin }}"
-        then:
-          - action: light.turn_on
-            target:
-              entity_id: all
-            data:
-              brightness_pct: 100
+  # Elektrik kesintisinden sonra modem ya da ışıklar daha geç açılabilir. Bu yüzden açılışta, alarm sürüyorsa aynı iş
+  # 3 dakika sonra bir kez daha yapılır.
+  - repeat:
+      sequence:
+        # Açılışta birden çok dedektör alarmda olabilir; her biri kendi bildirimini gönderir.
+        - repeat:
+            for_each: >-
+              {{ [trigger.entity_id] if trigger.entity_id is defined else dedektorler | select('is_state', 'on') | list }}
+            sequence:
+              - variables:
+                  tur: "{{ state_attr(repeat.item, 'device_class') }}"
+                  isik_acilsin: "{{ isiklari_ac and tur == 'smoke' }}"
+                  ad: >-
+                    {% if tur == 'smoke' %}duman{% elif tur == 'carbon_monoxide' %}karbonmonoksit{% else %}gaz{% endif %}
+              # Bildirim ve ışıklar aynı anda başlar; biri hata verse ya da gecikse öbürü beklemez.
+              - continue_on_error: true
+                parallel:
+                  - action: notify.send_message
+                    target:
+                      entity_id: !input bildirim
+                    data:
+                      title: "{{ ad | capitalize }} algılandı!"
+                      message: >-
+                        {{ states[repeat.item].name }} {{ ad }} algıladı.{% if isik_acilsin %} Bütün ışıklar açılıyor.{% endif %}
+                  - if:
+                      - condition: template
+                        value_template: "{{ isik_acilsin }}"
+                    then:
+                      - action: light.turn_on
+                        target:
+                          entity_id: all
+                        data:
+                          brightness_pct: 100
+        - if:
+            - condition: template
+              value_template: "{{ trigger.id == 'acilis' and repeat.index == 1 }}"
+          then:
+            - delay:
+                minutes: 3
+      until:
+        - condition: template
+          value_template: >-
+            {{ trigger.id != 'acilis' or repeat.index > 1 or dedektorler | select('is_state', 'on') | list | count == 0 }}

@@ -38,31 +38,77 @@ blueprint:
           filter:
             - domain: valve
 
-mode: queued
+mode: parallel
 max_exceeded: silent
 
 triggers:
   - trigger: state
     entity_id: !input sensorler
     to: "on"
+  # Home Assistant kapalıyken ıslanan sensör yukarıdaki tetikleyiciyi çalıştırmaz; açılışta sensörlere bakılır.
+  - trigger: homeassistant
+    id: acilis
+    event: start
 
 variables:
+  sensorler: !input sensorler
   vanalar: !input vanalar
+
+conditions:
+  # Açılışta yalnızca o anda ıslak olan sensör varsa çalışır
+  - condition: template
+    value_template: "{{ trigger.id != 'acilis' or sensorler | select('is_state', 'on') | list | count > 0 }}"
 
 actions:
   # Bildirim ve vana aynı anda başlar; biri hata verse ya da gecikse öbürü beklemez.
   - parallel:
-      - action: notify.send_message
-        target:
-          entity_id: !input bildirim
-        data:
-          title: Su kaçağı!
-          message: >-
-            {{ trigger.to_state.name }} su algıladı.{% if vanalar | count > 0 %} Su vanası kapatılıyor.{% endif %}
+      # Elektrik kesintisinden sonra modem geç açılabilir. Bu yüzden açılışta, sensör hâlâ ıslaksa bildirim 3 dakika
+      # sonra bir kez daha gönderilir.
+      - repeat:
+          sequence:
+            - variables:
+                islaklar: >-
+                  {{ [trigger.to_state.name] if trigger.to_state is defined
+                     else expand(sensorler) | selectattr('state', 'eq', 'on') | map(attribute='name') | list }}
+                kopuk: "{{ vanalar | select('is_state', 'unavailable') | list | count }}"
+            - action: notify.send_message
+              continue_on_error: true
+              target:
+                entity_id: !input bildirim
+              data:
+                title: Su kaçağı!
+                message: >-
+                  {{ islaklar | join(', ') or 'Su kaçağı sensörü' }} su algıladı.
+                  {{ ['Su vanası kapatılıyor.' if vanalar | count > kopuk else '',
+                      'Vanaya ulaşılamıyor, suyu elle kapat.' if kopuk > 0 else ''] | select | join(' ') }}
+            - if:
+                - condition: template
+                  value_template: "{{ trigger.id == 'acilis' and repeat.index == 1 }}"
+              then:
+                - delay:
+                    minutes: 3
+          until:
+            - condition: template
+              value_template: >-
+                {{ trigger.id != 'acilis' or repeat.index > 1 or sensorler | select('is_state', 'on') | list | count == 0 }}
       - if:
           - condition: template
             value_template: "{{ vanalar | count > 0 }}"
         then:
           - action: valve.close_valve
+            continue_on_error: true
             target:
               entity_id: !input vanalar
+          # Ulaşılamayan vanaya komut gitmez. 15 dakika içinde bağlanırsa ve sensör hâlâ ıslaksa komut yeniden
+          # gönderilir.
+          - if:
+              - condition: template
+                value_template: "{{ vanalar | select('is_state', 'unavailable') | list | count > 0 }}"
+            then:
+              - wait_template: "{{ vanalar | select('is_state', 'unavailable') | list | count == 0 }}"
+                timeout: "00:15:00"
+              - condition: template
+                value_template: "{{ sensorler | select('is_state', 'on') | list | count > 0 }}"
+              - action: valve.close_valve
+                target:
+                  entity_id: !input vanalar

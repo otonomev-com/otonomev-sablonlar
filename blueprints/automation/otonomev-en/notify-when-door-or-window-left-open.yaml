@@ -47,7 +47,7 @@ blueprint:
           filter:
             - domain: notify
 
-mode: queued
+mode: parallel
 max_exceeded: silent
 
 triggers:
@@ -57,10 +57,48 @@ triggers:
     to: "on"
     for:
       minutes: !input sure
+  # If a door is already open when Home Assistant starts, the count above does not begin; it is counted from startup
+  - trigger: homeassistant
+    id: acilis
+    event: start
+  # A sensor can also connect after Home Assistant; a door that connects as open is only counted in the minutes after startup
+  - trigger: state
+    id: baglandi
+    entity_id: !input sensorler
+    from:
+      - unavailable
+      - unknown
+    to: "on"
+    for:
+      minutes: !input sure
+
+variables:
+  sensorler: !input sensorler
+  sure: !input sure
+
+conditions:
+  - condition: template
+    value_template: "{{ trigger.id != 'acilis' or sensorler | select('is_state', 'on') | list | count > 0 }}"
+  - condition: template
+    value_template: >-
+      {{ trigger.id != 'baglandi' or now() - as_datetime(this.last_changed) < timedelta(minutes=sure | int + 10) }}
 
 actions:
+  # At startup, waits for the set time and reports the ones that did not close during it
+  - if:
+      - condition: trigger
+        id: acilis
+    then:
+      - delay:
+          minutes: !input sure
+  - variables:
+      aciklar: >-
+        {{ [trigger.to_state.name] if trigger.to_state is defined else expand(sensorler) | selectattr('state', 'eq', 'on')
+           | selectattr('last_changed', 'lt', now() - timedelta(minutes=sure | int)) | map(attribute='name') | list }}
+  - condition: template
+    value_template: "{{ aciklar | count > 0 }}"
   - action: notify.send_message
     target:
       entity_id: !input bildirim
     data:
-      message: "{{ trigger.to_state.name }} was left open."
+      message: "{{ aciklar | join(', ') }} {{ 'were' if aciklar | count > 1 else 'was' }} left open."

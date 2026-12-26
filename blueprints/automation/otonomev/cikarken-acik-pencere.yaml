@@ -1,0 +1,77 @@
+blueprint:
+  name: Evden son kişi çıkınca açık kalan pencereleri haber ver
+  description: >-
+    Evdeki son kişi de çıkınca açık kalan pencere ve kapıların adını tek bildirimde telefonuna gönderir. Hepsi kapalıysa bildirim
+    gelmez.
+    Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/cikarken-acik-pencere/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/cikarken-acik-pencere.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    pencereler:
+      name: Pencere ve kapı sensörleri
+      description: >-
+        Çıkarken kapalı olmasını istediğin bütün pencere ve kapılar.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - window
+                - door
+                - opening
+                - garage_door
+    sure:
+      name: Bekleme süresi
+      description: Son kişi çıktıktan kaç dakika sonra bakılsın. Telefonun konumu bir an kaydığında bildirim gelmesin diye.
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 30
+          step: 1
+          unit_of_measurement: dakika
+          mode: box
+    bildirim:
+      name: Bildirim gidecek yer
+      description: >-
+        Telefonundaki Home Assistant uygulamasının bildirim varlığı (telefonunun adını taşır). Birden çok telefon seçebilirsin.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: zone.home
+    to: "0"
+    for:
+      minutes: !input sure
+
+variables:
+  pencereler: !input pencereler
+  acik: "{{ expand(pencereler) | selectattr('state', 'eq', 'on') | map(attribute='name') | join(', ') }}"
+  bilinmeyen: "{{ expand(pencereler) | rejectattr('state', 'in', ['on', 'off']) | map(attribute='name') | join(', ') }}"
+
+conditions:
+  # Home Assistant yeniden başladığında ev zaten boşsa bildirim gitmesin.
+  - condition: template
+    value_template: "{{ trigger.from_state is not none and trigger.from_state.state | int(0) > 0 }}"
+  - condition: template
+    value_template: "{{ acik | length > 0 or bilinmeyen | length > 0 }}"
+
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      message: >-
+        {% if acik %}Açık kalan: {{ acik }}.{% endif %}
+        {% if bilinmeyen %}Durumu bilinmeyen: {{ bilinmeyen }}.{% endif %}

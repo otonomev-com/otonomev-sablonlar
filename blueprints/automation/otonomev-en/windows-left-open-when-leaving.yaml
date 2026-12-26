@@ -1,0 +1,78 @@
+blueprint:
+  name: Tell me which windows are open when the last person leaves
+  description: >-
+    When the last person leaves home, sends one notification with the names of the windows and doors left open. If everything
+    is closed, nothing is sent.
+    Guide and troubleshooting: https://otonomev.com/en/automations/windows-left-open-when-leaving/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/windows-left-open-when-leaving.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    pencereler:
+      name: Window and door sensors
+      description: >-
+        Every window and door you want closed when you leave.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class:
+                - window
+                - door
+                - opening
+                - garage_door
+    sure:
+      name: Waiting time
+      description: Minutes to wait after the last person leaves, so a brief location glitch on a phone does not send a notification.
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 30
+          step: 1
+          unit_of_measurement: minutes
+          mode: box
+    bildirim:
+      name: Notification target
+      description: >-
+        The notification entity of the Home Assistant app on your phone (it carries your phone's name). You can select more than
+        one phone.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: zone.home
+    to: "0"
+    for:
+      minutes: !input sure
+
+variables:
+  pencereler: !input pencereler
+  acik: "{{ expand(pencereler) | selectattr('state', 'eq', 'on') | map(attribute='name') | join(', ') }}"
+  bilinmeyen: "{{ expand(pencereler) | rejectattr('state', 'in', ['on', 'off']) | map(attribute='name') | join(', ') }}"
+
+conditions:
+  # No notification if the home is already empty when Home Assistant restarts.
+  - condition: template
+    value_template: "{{ trigger.from_state is not none and trigger.from_state.state | int(0) > 0 }}"
+  - condition: template
+    value_template: "{{ acik | length > 0 or bilinmeyen | length > 0 }}"
+
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: !input bildirim
+    data:
+      message: >-
+        {% if acik %}Left open: {{ acik }}.{% endif %}
+        {% if bilinmeyen %}Status unknown: {{ bilinmeyen }}.{% endif %}

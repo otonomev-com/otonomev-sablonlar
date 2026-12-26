@@ -56,6 +56,8 @@ mode: queued
 max_exceeded: silent
 
 variables:
+  program: !input program
+  termostatlar: !input termostatlar
   konfor: !input konfor
   dusuk: !input dusuk
 
@@ -68,10 +70,29 @@ triggers:
     entity_id: !input program
     to: "off"
     id: bitti
+  # If a block started or ended while Home Assistant was off, the triggers above do not fire (e.g. a power outage)
+  - trigger: homeassistant
+    id: acilis
+    event: start
 
 actions:
+  # At startup, thermostats and valves may connect later; waits up to 5 minutes
+  - if:
+      - condition: trigger
+        id: acilis
+    then:
+      - wait_template: "{{ termostatlar | select('has_value') | list | count == termostatlar | count }}"
+        timeout: "00:05:00"
+  # At startup, only those still at the previous block's temperature are set; any other temperature you set by hand stays
+  - variables:
+      sicak: "{{ trigger.id == 'basladi' or trigger.id == 'acilis' and is_state(program, 'on') }}"
+      ayarlanacak: >-
+        {{ termostatlar | select('is_state_attr', 'temperature', dusuk if sicak else konfor) | list
+           if trigger.id == 'acilis' else termostatlar }}
+  - condition: template
+    value_template: "{{ has_value(program) and ayarlanacak | count > 0 }}"
   - action: climate.set_temperature
     target:
-      entity_id: !input termostatlar
+      entity_id: "{{ ayarlanacak }}"
     data:
-      temperature: "{{ konfor if trigger.id == 'basladi' else dusuk }}"
+      temperature: "{{ konfor if sicak else dusuk }}"

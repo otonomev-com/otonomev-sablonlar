@@ -67,6 +67,7 @@ actions:
         then:
           - stop: "Hareket oldu ya da kontrol saatlerinin dışında"
   - action: notify.send_message
+    continue_on_error: true   # (bu bildirim gönderilemezse sonraki yine gelsin)
     target:
       entity_id: notify.telefon   # (telefonunun bildirim varlığı)
     data:

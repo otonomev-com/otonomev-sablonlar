@@ -32,5 +32,7 @@ actions:
     target:
       entity_id: notify.telefon   # (telefonunun bildirim varlığı)
     data:
-      title: "{{ 'Duman algılandı!' if trigger.id == 'duman' else 'Gaz algılandı!' }}"
+      title: >-
+        {{ 'Duman' if trigger.id == 'duman' else 'Karbonmonoksit' if is_state_attr(trigger.entity_id, 'device_class',
+        'carbon_monoxide') else 'Gaz' }} algılandı!
       message: "{{ trigger.to_state.name }} alarm veriyor."

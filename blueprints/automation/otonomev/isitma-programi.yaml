@@ -55,6 +55,8 @@ mode: queued
 max_exceeded: silent
 
 variables:
+  program: !input program
+  termostatlar: !input termostatlar
   konfor: !input konfor
   dusuk: !input dusuk
 
@@ -67,10 +69,29 @@ triggers:
     entity_id: !input program
     to: "off"
     id: bitti
+  # Blok, Home Assistant kapalıyken başladıysa ya da bittiyse yukarıdaki tetikleyiciler çalışmaz (ör. elektrik kesintisi)
+  - trigger: homeassistant
+    id: acilis
+    event: start
 
 actions:
+  # Açılışta termostatlar ve vanalar daha geç bağlanabilir; en çok 5 dakika beklenir
+  - if:
+      - condition: trigger
+        id: acilis
+    then:
+      - wait_template: "{{ termostatlar | select('has_value') | list | count == termostatlar | count }}"
+        timeout: "00:05:00"
+  # Açılışta yalnız hâlâ önceki bloğun sıcaklığında duranlar ayarlanır; elle verdiğin başka bir sıcaklık kalır
+  - variables:
+      sicak: "{{ trigger.id == 'basladi' or trigger.id == 'acilis' and is_state(program, 'on') }}"
+      ayarlanacak: >-
+        {{ termostatlar | select('is_state_attr', 'temperature', dusuk if sicak else konfor) | list
+           if trigger.id == 'acilis' else termostatlar }}
+  - condition: template
+    value_template: "{{ has_value(program) and ayarlanacak | count > 0 }}"
   - action: climate.set_temperature
     target:
-      entity_id: !input termostatlar
+      entity_id: "{{ ayarlanacak }}"
     data:
-      temperature: "{{ konfor if trigger.id == 'basladi' else dusuk }}"
+      temperature: "{{ konfor if sicak else dusuk }}"

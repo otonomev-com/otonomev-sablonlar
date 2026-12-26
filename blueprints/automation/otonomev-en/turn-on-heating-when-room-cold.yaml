@@ -63,6 +63,7 @@ blueprint:
           mode: box
 
 mode: single
+max_exceeded: silent
 
 triggers:
   - trigger: numeric_state
@@ -70,16 +71,39 @@ triggers:
     below: !input acilma_sicakligi
     for:
       minutes: !input sure
+  # If the room is already cold when Home Assistant starts, the trigger above does not fire (e.g. a home that cooled in an outage)
+  - trigger: homeassistant
+    id: acilis
+    event: start
 
 variables:
   isiticilar: !input isiticilar
-  kapalilar: "{{ isiticilar | select('is_state', 'off') | list }}"
 
 conditions:
   - condition: template
-    value_template: "{{ kapalilar | count > 0 }}"
+    value_template: "{{ trigger.id == 'acilis' or isiticilar | select('is_state', 'off') | list | count > 0 }}"
 
 actions:
+  # At startup the sensor and the valve may connect later; the temperature is checked once after the waiting time
+  - if:
+      - condition: trigger
+        id: acilis
+    then:
+      - delay:
+          minutes: !input sure
+      - wait_template: "{{ isiticilar | reject('has_value') | list | count == 0 }}"
+        timeout: "00:10:00"
+  - condition: or
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.id != 'acilis' }}"
+      - condition: numeric_state
+        entity_id: !input sicaklik_sensoru
+        below: !input acilma_sicakligi
+  - variables:
+      kapalilar: "{{ isiticilar | select('is_state', 'off') | list }}"
+  - condition: template
+    value_template: "{{ kapalilar | count > 0 }}"
   - action: climate.set_temperature
     target:
       entity_id: "{{ kapalilar }}"

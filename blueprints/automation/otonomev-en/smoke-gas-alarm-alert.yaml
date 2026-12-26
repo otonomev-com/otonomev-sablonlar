@@ -42,37 +42,68 @@ blueprint:
       selector:
         boolean: {}
 
-mode: queued
+mode: parallel
 max_exceeded: silent
 
 triggers:
   - trigger: state
     entity_id: !input dedektorler
     to: "on"
+  # An alarm that starts while Home Assistant is off does not fire the trigger above; the detectors are checked at startup.
+  - trigger: homeassistant
+    id: acilis
+    event: start
 
 variables:
+  dedektorler: !input dedektorler
   isiklari_ac: !input isiklari_ac
-  tur: "{{ state_attr(trigger.entity_id, 'device_class') }}"
-  isik_acilsin: "{{ isiklari_ac and tur == 'smoke' }}"
-  ad: >-
-    {% if tur == 'smoke' %}smoke{% elif tur == 'carbon_monoxide' %}carbon monoxide{% else %}gas{% endif %}
+
+conditions:
+  # At startup, runs only if a detector is in alarm at that moment
+  - condition: template
+    value_template: "{{ trigger.id != 'acilis' or dedektorler | select('is_state', 'on') | list | count > 0 }}"
 
 actions:
-  # The notification and the lights start together; if one fails or is slow, the other doesn't wait.
-  - parallel:
-      - action: notify.send_message
-        target:
-          entity_id: !input bildirim
-        data:
-          title: "{{ ad | capitalize }} detected!"
-          message: >-
-            {{ trigger.to_state.name }} detected {{ ad }}.{% if isik_acilsin %} Turning on all lights.{% endif %}
-      - if:
-          - condition: template
-            value_template: "{{ isik_acilsin }}"
-        then:
-          - action: light.turn_on
-            target:
-              entity_id: all
-            data:
-              brightness_pct: 100
+  # After a power outage the router or the lights may come back later. So at startup, if an alarm is still on, the same
+  # steps run once more after 3 minutes.
+  - repeat:
+      sequence:
+        # More than one detector can be in alarm at startup; each one sends its own notification.
+        - repeat:
+            for_each: >-
+              {{ [trigger.entity_id] if trigger.entity_id is defined else dedektorler | select('is_state', 'on') | list }}
+            sequence:
+              - variables:
+                  tur: "{{ state_attr(repeat.item, 'device_class') }}"
+                  isik_acilsin: "{{ isiklari_ac and tur == 'smoke' }}"
+                  ad: >-
+                    {% if tur == 'smoke' %}smoke{% elif tur == 'carbon_monoxide' %}carbon monoxide{% else %}gas{% endif %}
+              # The notification and the lights start together; if one fails or is slow, the other doesn't wait.
+              - continue_on_error: true
+                parallel:
+                  - action: notify.send_message
+                    target:
+                      entity_id: !input bildirim
+                    data:
+                      title: "{{ ad | capitalize }} detected!"
+                      message: >-
+                        {{ states[repeat.item].name }} detected {{ ad }}.{% if isik_acilsin %} Turning on all lights.{% endif %}
+                  - if:
+                      - condition: template
+                        value_template: "{{ isik_acilsin }}"
+                    then:
+                      - action: light.turn_on
+                        target:
+                          entity_id: all
+                        data:
+                          brightness_pct: 100
+        - if:
+            - condition: template
+              value_template: "{{ trigger.id == 'acilis' and repeat.index == 1 }}"
+          then:
+            - delay:
+                minutes: 3
+      until:
+        - condition: template
+          value_template: >-
+            {{ trigger.id != 'acilis' or repeat.index > 1 or dedektorler | select('is_state', 'on') | list | count == 0 }}

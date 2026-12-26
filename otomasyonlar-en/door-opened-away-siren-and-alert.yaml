@@ -14,7 +14,9 @@ conditions:
     entity_id: zone.home
     state: "0"   # (number of people home; 0 = nobody home)
 actions:
+  # If the internet is down, the notification cannot be sent; the siren still sounds
   - action: notify.send_message
+    continue_on_error: true
     target:
       entity_id: notify.phone   # (your phone's notification entity)
     data:

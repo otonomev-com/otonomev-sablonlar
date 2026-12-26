@@ -1,0 +1,130 @@
+blueprint:
+  name: "Party mode: let your lights drift through colors"
+  description: >-
+    When the party mode toggle turns on, color lights slowly change color; each bulb starts from a different one. When the
+    toggle turns off or the time is up, the lights go back to how they were before the party.
+    The colors change slowly. Fast flashing light can trigger seizures in people with photosensitive epilepsy; don't shorten the time.
+    Guide and troubleshooting: https://otonomev.com/en/automations/party-mode-slow-color-loop/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/party-mode-slow-color-loop.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    anahtar:
+      name: Party mode toggle
+      description: The Toggle helper that starts and ends the party.
+      selector:
+        entity:
+          filter:
+            - domain: input_boolean
+    isiklar:
+      name: Color lights
+      description: The lights that change color. Pick the bulbs of a group one by one so each gets its own color.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    sure:
+      name: Time per color
+      description: How many seconds until the next color. The transition itself takes half of this time.
+      default: 20
+      selector:
+        number:
+          min: 10
+          max: 600
+          step: 5
+          unit_of_measurement: seconds
+          mode: box
+    parlaklik:
+      name: Brightness
+      description: Brightness of the lights during the party.
+      default: 60
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    en_uzun:
+      name: Maximum duration
+      description: If you forget to turn the toggle off, the party ends by itself after this time.
+      default: 4
+      selector:
+        number:
+          min: 1
+          max: 24
+          step: 1
+          unit_of_measurement: hours
+          mode: box
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input anahtar
+    from: "off"
+    to: "on"
+
+variables:
+  anahtar: !input anahtar
+  isiklar: !input isiklar
+  sure: !input sure
+  en_uzun: !input en_uzun
+  ulasilan: "{{ isiklar | select('is_state', ['on', 'off']) | list }}"
+  sahne: "parti_oncesi_{{ this.entity_id.split('.')[1] }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ ulasilan | count > 0 }}"
+
+actions:
+  # Save how the lights were before the party
+  - action: scene.create
+    data:
+      scene_id: "{{ sahne }}"
+      snapshot_entities: "{{ ulasilan }}"
+  - repeat:
+      sequence:
+        - variables:
+            adim: "{{ repeat.index }}"
+        - repeat:
+            for_each: "{{ ulasilan }}"
+            sequence:
+              # A light turned off by hand during the party stays off
+              - if:
+                  - condition: template
+                    value_template: "{{ adim == 1 or is_state(repeat.item, 'on') }}"
+                then:
+                  - action: light.turn_on
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ repeat.item }}"
+                    data:
+                      hs_color:
+                        - "{{ (adim * 40 + repeat.index * 360 / (ulasilan | count)) | int % 360 }}"
+                        - 90
+                      brightness_pct: !input parlaklik
+                      transition: "{{ sure / 2 }}"
+        - wait_template: "{{ not is_state(anahtar, 'on') }}"
+          timeout:
+            seconds: !input sure
+      until:
+        - condition: template
+          value_template: "{{ not is_state(anahtar, 'on') or adim * sure >= en_uzun * 3600 }}"
+  # Restore it
+  - action: scene.turn_on
+    continue_on_error: true
+    target:
+      entity_id: "scene.{{ sahne }}"
+    data:
+      transition: 3
+  - action: scene.delete
+    continue_on_error: true
+    target:
+      entity_id: "scene.{{ sahne }}"
+  - action: input_boolean.turn_off
+    target:
+      entity_id: !input anahtar

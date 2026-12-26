@@ -1,0 +1,29 @@
+alias: Çıkarken açık pencere
+description: Evden son kişi çıkınca açık kalan pencere ve kapıların adını telefona bildirir. (OtonomEv, O62)
+mode: single
+triggers:
+  - trigger: state
+    entity_id: zone.home   # (evde kaç kişi olduğunu tutan "Ev" bölgesi)
+    to: "0"
+    for:
+      minutes: 2   # (son kişi çıktıktan kaç dakika sonra bakılsın)
+conditions:
+  - condition: template
+    value_template: "{{ trigger.from_state is not none and trigger.from_state.state | int(0) > 0 }}"
+actions:
+  - variables:
+      pencereler:
+        - binary_sensor.salon_penceresi   # (kendi pencere ve kapı sensörlerin; bir ya da daha çok satır)
+        - binary_sensor.mutfak_penceresi
+        - binary_sensor.balkon_kapisi
+      acik: "{{ expand(pencereler) | selectattr('state', 'eq', 'on') | map(attribute='name') | join(', ') }}"
+      bilinmeyen: "{{ expand(pencereler) | rejectattr('state', 'in', ['on', 'off']) | map(attribute='name') | join(', ') }}"
+  - condition: template
+    value_template: "{{ acik | length > 0 or bilinmeyen | length > 0 }}"
+  - action: notify.send_message
+    target:
+      entity_id: notify.telefon   # (telefonunun bildirim varlığı)
+    data:
+      message: >-
+        {% if acik %}Açık kalan: {{ acik }}.{% endif %}
+        {% if bilinmeyen %}Durumu bilinmeyen: {{ bilinmeyen }}.{% endif %}

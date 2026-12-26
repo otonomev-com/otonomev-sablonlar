@@ -39,31 +39,77 @@ blueprint:
           filter:
             - domain: valve
 
-mode: queued
+mode: parallel
 max_exceeded: silent
 
 triggers:
   - trigger: state
     entity_id: !input sensorler
     to: "on"
+  # A sensor that gets wet while Home Assistant is off does not fire the trigger above; the sensors are checked at startup.
+  - trigger: homeassistant
+    id: acilis
+    event: start
 
 variables:
+  sensorler: !input sensorler
   vanalar: !input vanalar
+
+conditions:
+  # At startup, runs only if a sensor is wet at that moment
+  - condition: template
+    value_template: "{{ trigger.id != 'acilis' or sensorler | select('is_state', 'on') | list | count > 0 }}"
 
 actions:
   # The notification and the valve start together; if one fails or is slow, the other doesn't wait.
   - parallel:
-      - action: notify.send_message
-        target:
-          entity_id: !input bildirim
-        data:
-          title: Water leak!
-          message: >-
-            {{ trigger.to_state.name }} detected water.{% if vanalar | count > 0 %} Closing the water valve.{% endif %}
+      # After a power outage the router may come back later. So at startup, if a sensor is still wet, the notification is
+      # sent once more after 3 minutes.
+      - repeat:
+          sequence:
+            - variables:
+                islaklar: >-
+                  {{ [trigger.to_state.name] if trigger.to_state is defined
+                     else expand(sensorler) | selectattr('state', 'eq', 'on') | map(attribute='name') | list }}
+                kopuk: "{{ vanalar | select('is_state', 'unavailable') | list | count }}"
+            - action: notify.send_message
+              continue_on_error: true
+              target:
+                entity_id: !input bildirim
+              data:
+                title: Water leak!
+                message: >-
+                  {{ islaklar | join(', ') or 'Water leak sensor' }} detected water.
+                  {{ ['Closing the water valve.' if vanalar | count > kopuk else '',
+                      'The valve cannot be reached; shut off the water by hand.' if kopuk > 0 else ''] | select | join(' ') }}
+            - if:
+                - condition: template
+                  value_template: "{{ trigger.id == 'acilis' and repeat.index == 1 }}"
+              then:
+                - delay:
+                    minutes: 3
+          until:
+            - condition: template
+              value_template: >-
+                {{ trigger.id != 'acilis' or repeat.index > 1 or sensorler | select('is_state', 'on') | list | count == 0 }}
       - if:
           - condition: template
             value_template: "{{ vanalar | count > 0 }}"
         then:
           - action: valve.close_valve
+            continue_on_error: true
             target:
               entity_id: !input vanalar
+          # An unreachable valve does not receive the command. If it reconnects within 15 minutes and a sensor is still wet,
+          # the command is sent again.
+          - if:
+              - condition: template
+                value_template: "{{ vanalar | select('is_state', 'unavailable') | list | count > 0 }}"
+            then:
+              - wait_template: "{{ vanalar | select('is_state', 'unavailable') | list | count == 0 }}"
+                timeout: "00:15:00"
+              - condition: template
+                value_template: "{{ sensorler | select('is_state', 'on') | list | count > 0 }}"
+              - action: valve.close_valve
+                target:
+                  entity_id: !input vanalar
