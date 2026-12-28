@@ -15,7 +15,7 @@ actions:
   - action: switch.turn_off
     target:
       entity_id:
-        - switch.tv_unit   # (plugs to turn off; do not include the fridge or router plug)
+        - switch.tv_unit   # (plugs to turn off; do not include the fridge, router, or Home Assistant plug)
   - action: notify.send_message
     target:
       entity_id: notify.phone   # (your phone's notification entity)

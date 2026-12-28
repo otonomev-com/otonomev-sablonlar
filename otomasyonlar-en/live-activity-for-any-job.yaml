@@ -1,0 +1,164 @@
+alias: Show a running job on your phone's lock screen
+description: >-
+  Shows a live notification on the phone while a job runs (Live Activity / Live Update): a countdown to the end,
+  progress and an extra value; a "Done" card when the job ends. (OtonomEv, O59)
+mode: parallel
+max: 10
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: timer.laundry   # (the entity that shows the job)
+    id: job
+  # Progress and extra value are read once a minute; the condition below sends only one update per window.
+  - trigger: time_pattern
+    minutes: "/1"
+    id: tick
+
+variables:
+  job_entity: timer.laundry   # (the entity that shows the job; same as the trigger above)
+  running_states: ["on", "active"]   # (states in which the job counts as running)
+  title_in: "Laundry"   # (if empty, the entity's name)
+  icon: mdi:washing-machine
+  end_entity: ""   # (optional: end time sensor or input_datetime)
+  progress_entity: ""   # (optional: progress value)
+  progress_max: 100
+  detail_entity: ""   # (optional: value on the second line)
+  update_minutes: 2
+  done_text: "Done"
+  done_minutes: 5   # (how many minutes the "Done" card stays; 0 = close right away)
+  tap_url: ""   # (optional: a dashboard path such as /lovelace/laundry)
+  services:
+    - notify.mobile_app_phone   # (your phone's notify service; add a line for each extra phone)
+  # One live notification per automation: the tag comes from this automation's own id.
+  tag: "{{ ('canli_' ~ this.entity_id.split('.')[1])[:64] }}"
+  is_timer: "{{ job_entity.split('.')[0] == 'timer' }}"
+  run_list: "{{ (running_states | map('lower') | list) + (['paused'] if is_timer else []) }}"
+  now_state: "{{ states(job_entity) }}"
+  running: "{{ now_state | lower in run_list }}"
+  from_s: "{{ trigger.from_state.state if trigger.id == 'job' and trigger.from_state else none }}"
+  to_s: "{{ trigger.to_state.state if trigger.id == 'job' and trigger.to_state else none }}"
+  # A real start: from a known "not running" state. Coming back from unavailable (restart) is not a start.
+  started: >-
+    {{ trigger.id == 'job' and to_s is not none and to_s | lower in run_list
+       and from_s not in [none, 'unknown', 'unavailable'] and from_s | lower not in run_list }}
+  # A real end: to a known "not running" state. Going unavailable is not an end.
+  finished: >-
+    {{ trigger.id == 'job' and from_s is not none and from_s | lower in run_list
+       and to_s not in [none, 'unknown', 'unavailable'] and to_s | lower not in run_list }}
+  # The job ended while the entity was unavailable: the card is just taken down.
+  ended_away: >-
+    {{ trigger.id == 'job' and from_s in ['unknown', 'unavailable']
+       and to_s not in [none, 'unknown', 'unavailable'] and to_s | lower not in run_list }}
+  now_ts: "{{ now().timestamp() | int }}"
+  name: >-
+    {{ title_in if title_in | trim != '' else (state_attr(job_entity, 'friendly_name') or job_entity) }}
+  card: >-
+    {% macro hm(x) %}{{ x | timestamp_custom('%H:%M') }}{% endmacro %}
+    {% set paused = is_timer and now_state == 'paused' %}
+    {% set ns = namespace(end=0) %}
+    {% if is_timer and now_state == 'active' %}
+      {% set ns.end = as_timestamp(state_attr(job_entity, 'finishes_at'), 0) | int %}
+    {% elif end_entity not in [none, ''] %}
+      {% set s = states(end_entity) %}
+      {% if s | regex_match('^\\d{1,2}:\\d{2}(:\\d{2})?$') %}
+        {% set tt = today_at(s) %}
+        {# A time-only value already past today means tomorrow (e.g. 01:30 after midnight), if that is within 12 hours. #}
+        {% set tt = tt + timedelta(days=1) if tt < now() and (tt + timedelta(days=1) - now()).total_seconds() < 43200 else tt %}
+        {% set ns.end = as_timestamp(tt, 0) | int %}
+      {% else %}
+        {% set ns.end = as_timestamp(s, 0) | int %}
+      {% endif %}
+    {% endif %}
+    {% set end = ns.end if ns.end > now_ts else 0 %}
+    {% set pv = states(progress_entity) | float(none) if progress_entity not in [none, ''] else none %}
+    {% set pct = ([[(pv / (progress_max | float(100)) * 100) | round(0) | int, 0] | max, 100] | min) if pv is not none else none %}
+    {% set dv = states(detail_entity) if detail_entity not in [none, ''] else '' %}
+    {% set dunit = state_attr(detail_entity, 'unit_of_measurement') if detail_entity not in [none, ''] else none %}
+    {% set dn = dv | float(none) %}
+    {% set dv = (dn | int) if dn is not none and dn == dn | int else dv %}
+    {% set detail = '' if dv in ['', 'unknown', 'unavailable'] else (dv ~ ((' ' ~ dunit) if dunit else '')) %}
+    {% set parts = [] %}
+    {% if paused %}
+      {% set rem = (state_attr(job_entity, 'remaining') or '') | regex_replace('^0:', '') %}
+      {% set parts = parts + ['Paused' ~ ((' · ' ~ rem ~ ' left') if rem else '')] %}
+    {% elif end > 0 %}
+      {% set parts = parts + ['Ends ' ~ hm(end)] %}
+    {% endif %}
+    {% if pct is not none %}{% set parts = parts + [pct ~ '%'] %}{% endif %}
+    {% if parts | count == 0 %}{% set parts = [state_translated(job_entity)] %}{% endif %}
+    {% set msg = parts | join(' · ') ~ (('\n' ~ detail) if detail else '') %}
+    {% set crit = (pct ~ '%') if pct is not none else (hm(end) if end > 0 else '') %}
+    {% set data = dict(tag=tag, live_update=true, alert_once=not started, silent=not started,
+                       notification_icon=icon, critical_text=crit) %}
+    {% if tap_url %}{% set data = dict(data, url=tap_url, clickAction=tap_url) %}{% endif %}
+    {% if pct is not none %}{% set data = dict(data, progress=pct, progress_max=100) %}{% endif %}
+    {% if end > now_ts + 60 and not paused %}
+      {% set data = dict(data, chronometer=true, when=end, when_relative=false) %}
+    {% endif %}
+    {{ dict(msg=msg, data=data, has_live=(pct is not none or detail != '')) }}
+  new_window: "{{ (now_ts // 60) % ([update_minutes | int(2), 1] | max) == 0 }}"
+
+conditions:
+  # Ticks only matter while the job runs, when there is something that changes, once per window.
+  - condition: template
+    value_template: >-
+      {{ (trigger.id == 'job' and (started or finished or ended_away or (running and (to_s != from_s or is_timer))))
+         or (trigger.id == 'tick' and running and card.has_live and new_window) }}
+
+actions:
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ finished }}"
+        sequence:
+          - repeat:
+              for_each: "{{ services }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    title: "{{ name }}"
+                    message: "{{ done_text }}"
+                    data: >-
+                      {{ dict(tag=tag, live_update=true, alert_once=false, silent=false, notification_icon='mdi:check-circle',
+                              critical_text=done_text[:12], progress=100, progress_max=100) }}
+          - delay:
+              minutes: "{{ done_minutes | int(0) }}"
+          # Clear only if the job has stayed ended the whole time (not restarted, not gone unavailable).
+          - condition: template
+            value_template: >-
+              {% set s = expand(job_entity) | first | default(none) %}
+              {{ s is not none and s.state not in ['unknown', 'unavailable']
+                 and s.state | lower not in run_list
+                 and (now() - s.last_changed).total_seconds() >= (done_minutes | int(0)) * 60 - 5 }}
+          - repeat:
+              for_each: "{{ services }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    message: clear_notification
+                    data:
+                      tag: "{{ tag }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ ended_away }}"
+        sequence:
+          - repeat:
+              for_each: "{{ services }}"
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    message: clear_notification
+                    data:
+                      tag: "{{ tag }}"
+    default:
+      - condition: template
+        value_template: "{{ running }}"
+      - repeat:
+          for_each: "{{ services }}"
+          sequence:
+            - action: "{{ repeat.item }}"
+              data:
+                title: "{{ name }}"
+                message: "{{ card.msg }}"
+                data: "{{ card.data }}"

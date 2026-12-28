@@ -1,0 +1,114 @@
+blueprint:
+  name: Home Assistant yeniden başlayınca haber ver
+  description: >-
+    Home Assistant yeniden açılınca telefonuna bildirim gönderir ve yaklaşık ne kadar kapalı kaldığını yazar. Bunun için
+    çalıştığı saati 5 dakikada bir bir yardımcıya kaydeder; ani kapanışta süre 5 dakikaya kadar fazla çıkabilir.
+    Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/yeniden-baslayinca-haber/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/yeniden-baslayinca-haber.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    son:
+      name: Son çalışma saati yardımcısı
+      description: '"Tarih ve/veya saat" türünde, "Tarih ve zaman" seçilerek oluşturulmuş bir yardımcı. Bu otomasyon yazar, sen değiştirme.'
+      selector:
+        entity:
+          filter:
+            - domain: input_datetime
+    bildirim:
+      name: Bildirim gidecek telefonlar
+      description: Home Assistant'ın kendi bildirimlerine de aynı mesaj düşer.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    bekleme:
+      name: Açıldıktan kaç dakika sonra göndersin?
+      description: Elektrik kesintisinden sonra modem geç açılıyorsa artır.
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 30
+          unit_of_measurement: dakika
+          mode: slider
+    en_az:
+      name: En az kaç dakika kapalı kaldıysa haber versin?
+      description: 0 her açılışta haber verir. Senin yeniden başlatmalarında bildirim gelmesin istersen 10 yap.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 120
+          unit_of_measurement: dakika
+          mode: box
+
+mode: parallel
+max: 20
+max_exceeded: silent
+trace:
+  stored_traces: 30
+
+triggers:
+  - trigger: homeassistant
+    event: start
+    id: acilis
+  - trigger: homeassistant
+    event: shutdown
+    id: kapanis
+  # Ani kapanış haber vermez; bu yüzden çalıştığı saat düzenli yazılır
+  - trigger: time_pattern
+    minutes: "/5"
+    id: kayit
+
+variables:
+  yardimci: !input son
+  bekleme: !input bekleme
+  en_az: !input en_az
+
+conditions: []
+
+actions:
+  - if:
+      - condition: trigger
+        id: acilis
+    then:
+      - variables:   # kapanmadan önceki son kayıt; sıradaki kayıt üstüne yazmadan okunur
+          onceki: "{{ state_attr(yardimci, 'timestamp') | float(0) }}"
+      - delay:
+          minutes: !input bekleme
+      - variables:
+          dakika: >-
+            {{ ((now().timestamp() - bekleme * 60 - onceki) / 60) | round(0) | int if onceki > 0 and now().timestamp() - bekleme * 60 >= onceki else -1 }}
+      - condition: template   # süre bilinmiyorsa yine haber verir
+        value_template: "{{ dakika < 0 or dakika >= en_az }}"
+      - variables:
+          mesaj: >-
+            Home Assistant yeniden açıldı.
+            {% if dakika == 0 %}1 dakikadan kısa süre kapalı kaldı.
+            {% elif dakika > 0 %}Yaklaşık {{ [
+            (dakika // 1440) ~ ' gün' if dakika >= 1440 else '',
+            (dakika % 1440 // 60) ~ ' saat' if dakika % 1440 >= 60 else '',
+            (dakika % 60) ~ ' dakika' if dakika % 60 > 0 and dakika < 1440 else ''] | select | join(' ') }} kapalı kaldı
+            (son kayıt {{ (onceki | timestamp_custom('%d.%m %H.%M')) }}).{% endif %}
+      - action: persistent_notification.create
+        continue_on_error: true
+        data:
+          title: Yeniden başlatma
+          message: "{{ mesaj }}"
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          message: "{{ mesaj }}"
+    else:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: !input son
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      - action: homeassistant.save_persistent_states   # ani kesintide kaybolmasın diye hemen diske yazdır
+        continue_on_error: true

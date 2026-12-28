@@ -9,10 +9,11 @@ blueprint:
     you only when a flight starts, takes off, its landing time moves, and when it lands. After landing it shows the
     landing time, the arrival terminal and how early or late it was for 15 minutes, then ends. Tapping it opens the
     flight on Flightradar24. Clearing the field ends everything at any time.
-    Requires: the Flightradar24 community integration (HACS, AlexandrErohin/home-assistant-flightradar24; not an
-    official Flightradar24 product, for personal use), an input_text helper, Home Assistant 2026.7 or later and the
-    Companion app (iOS 17.2+ with Live Activities enabled, which is still beta; Android 16+ for Live Updates, older
-    Android shows a normal updating notification). iOS ends a Live Activity after 8 hours at the latest.
+    Requires: the Flightradar24 community integration (from Marketplace, or from HACS before Home Assistant 2026.11;
+    AlexandrErohin/home-assistant-flightradar24; not an official Flightradar24 product, for personal use), an
+    input_text helper, Home Assistant 2026.7 or later and the Companion app (iOS 17.2+ with Live Activities enabled,
+    which is still beta; Android 16+ for Live Updates, older Android shows a normal updating notification). iOS ends a
+    Live Activity after 8 hours at the latest.
     The Flightradar24 "Additional tracked" sensor may be disabled after installing the integration: enable it and
     reload the integration first.
     Guide and troubleshooting: https://otonomev.com/en/automations/flight-live-activity/

@@ -2,8 +2,8 @@ blueprint:
   name: Tablet şarjını iki yüzde arasında tut (akıllı prizle)
   description: >-
     Duvara asılı ya da sürekli prize takılı duran bir tabletin şarjını, takılı olduğu akıllı prizi açıp kapatarak iki
-    yüzde arasında tutar. Pil alt sınırın altına inince prizi açar, üst sınırı geçince kapatır. Pil bilgisi bir süre
-    gelmezse tablet kapanmasın diye prizi açar.
+    yüzde arasında tutar. Pil alt sınırın altına inince prizi açar, üst sınırı geçince kapatır. Pil sensörü bir süre
+    kullanılamaz kalırsa tablet kapanmasın diye prizi açar.
     Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/tablet-sarj-araligi/
   domain: automation
   author: OtonomEv

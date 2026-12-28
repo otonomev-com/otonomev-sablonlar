@@ -3,7 +3,7 @@ description: After dark, dims the lights that are on to 20% when the TV turns on
 mode: queued
 triggers:
   - trigger: state
-    entity_id: media_player.salon_tv   # (your TV)
+    entity_id: media_player.living_room_tv   # (your TV)
     from:
       - "off"
       - standby
@@ -12,51 +12,51 @@ triggers:
       - standby
       - unavailable
       - unknown
-    id: acildi
+    id: turned_on
   - trigger: state
-    entity_id: media_player.salon_tv   # (your TV)
+    entity_id: media_player.living_room_tv   # (your TV)
     to:
       - "off"
       - standby
     not_from:
       - unavailable
       - unknown
-    id: kapandi
+    id: turned_off
 variables:
-  isiklar:   # (lights to dim)
-    - light.salon
-    - light.koridor
+  lights:   # (lights to dim)
+    - light.living_room
+    - light.hallway
 actions:
   - choose:
       - conditions:
           - condition: trigger
-            id: acildi
+            id: turned_on
           - condition: state
             entity_id: sun.sun
             state: below_horizon
           - condition: template
-            value_template: "{{ isiklar | select('is_state', 'on') | list | count > 0 }}"
+            value_template: "{{ lights | select('is_state', 'on') | list | count > 0 }}"
         sequence:
           - variables:
-              yaniklar: "{{ isiklar | select('is_state', 'on') | list }}"
+              lights_on: "{{ lights | select('is_state', 'on') | list }}"
           - action: scene.create
             data:
-              scene_id: film_modu_oncesi
-              snapshot_entities: "{{ yaniklar }}"
+              scene_id: before_movie_mode
+              snapshot_entities: "{{ lights_on }}"
           - action: light.turn_on
             target:
-              entity_id: "{{ yaniklar }}"
+              entity_id: "{{ lights_on }}"
             data:
               brightness_pct: 20   # (brightness to dim to)
       - conditions:
           - condition: trigger
-            id: kapandi
+            id: turned_off
           - condition: template
-            value_template: "{{ expand('scene.film_modu_oncesi') | count > 0 }}"
+            value_template: "{{ expand('scene.before_movie_mode') | count > 0 }}"
         sequence:
           - action: scene.turn_on
             target:
-              entity_id: scene.film_modu_oncesi
+              entity_id: scene.before_movie_mode
           - action: scene.delete
             target:
-              entity_id: scene.film_modu_oncesi
+              entity_id: scene.before_movie_mode

@@ -1,0 +1,115 @@
+blueprint:
+  name: Notify me when Home Assistant restarts
+  description: >-
+    Sends a notification to your phone when Home Assistant is back up and tells you roughly how long it was down. To do
+    this, it saves the current time to a helper every 5 minutes; after a sudden shutdown the duration can be up to 5
+    minutes too long.
+    Guide and troubleshooting: https://otonomev.com/en/automations/home-assistant-restart-notification/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/home-assistant-restart-notification.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    son:
+      name: Last running time helper
+      description: 'A "Date and/or time" helper created with "Date and time" selected. This automation writes to it; do not change it yourself.'
+      selector:
+        entity:
+          filter:
+            - domain: input_datetime
+    bildirim:
+      name: Phones to notify
+      description: The same message also appears in Home Assistant's own notifications.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    bekleme:
+      name: Minutes to wait after startup
+      description: Increase this if your router takes long to come back after a power outage.
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 30
+          unit_of_measurement: minutes
+          mode: slider
+    en_az:
+      name: Minimum downtime to report
+      description: 0 reports every startup. Set it to 10 to skip restarts you do yourself.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 120
+          unit_of_measurement: minutes
+          mode: box
+
+mode: parallel
+max: 20
+max_exceeded: silent
+trace:
+  stored_traces: 30
+
+triggers:
+  - trigger: homeassistant
+    event: start
+    id: acilis
+  - trigger: homeassistant
+    event: shutdown
+    id: kapanis
+  # A sudden shutdown gives no warning, so the running time is saved regularly
+  - trigger: time_pattern
+    minutes: "/5"
+    id: kayit
+
+variables:
+  yardimci: !input son
+  bekleme: !input bekleme
+  en_az: !input en_az
+
+conditions: []
+
+actions:
+  - if:
+      - condition: trigger
+        id: acilis
+    then:
+      - variables:   # last record before the shutdown; read before the next record overwrites it
+          onceki: "{{ state_attr(yardimci, 'timestamp') | float(0) }}"
+      - delay:
+          minutes: !input bekleme
+      - variables:
+          dakika: >-
+            {{ ((now().timestamp() - bekleme * 60 - onceki) / 60) | round(0) | int if onceki > 0 and now().timestamp() - bekleme * 60 >= onceki else -1 }}
+      - condition: template   # still notifies if the duration is unknown
+        value_template: "{{ dakika < 0 or dakika >= en_az }}"
+      - variables:
+          mesaj: >-
+            Home Assistant is back up.
+            {% if dakika == 0 %}It was down for less than 1 minute.
+            {% elif dakika > 0 %}It was down for about {{ [
+            (dakika // 1440) ~ ' d' if dakika >= 1440 else '',
+            (dakika % 1440 // 60) ~ ' h' if dakika % 1440 >= 60 else '',
+            (dakika % 60) ~ ' min' if dakika % 60 > 0 and dakika < 1440 else ''] | select | join(' ') }}
+            (last record {{ (onceki | timestamp_custom('%b %-d, %H:%M')) }}).{% endif %}
+      - action: persistent_notification.create
+        continue_on_error: true
+        data:
+          title: Restart
+          message: "{{ mesaj }}"
+      - action: notify.send_message
+        target:
+          entity_id: !input bildirim
+        data:
+          message: "{{ mesaj }}"
+    else:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: !input son
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      - action: homeassistant.save_persistent_states   # write to disk right away so a sudden outage does not lose it
+        continue_on_error: true

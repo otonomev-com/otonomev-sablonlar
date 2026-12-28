@@ -1,0 +1,64 @@
+alias: Home Assistant is back up
+description: Notifies you when Home Assistant is back up and roughly how long it was down; saves the running time to a helper every 5 minutes. (OtonomEv, O84)
+mode: parallel
+max: 20
+max_exceeded: silent
+trace:
+  stored_traces: 30
+triggers:
+  - trigger: homeassistant
+    event: start
+    id: startup
+  - trigger: homeassistant
+    event: shutdown
+    id: shutdown
+  # A sudden shutdown gives no warning, so the running time is saved regularly
+  - trigger: time_pattern
+    minutes: "/5"
+    id: save
+variables:
+  helper: input_datetime.ha_last_running   # (the helper's entity ID)
+  wait_minutes: 3   # (minutes to wait after startup)
+  min_downtime: 0   # (minimum downtime to report; 0 reports every startup)
+conditions: []
+actions:
+  - if:
+      - condition: trigger
+        id: startup
+    then:
+      - variables:   # last record before the shutdown; read before the next record overwrites it
+          last_record: "{{ state_attr(helper, 'timestamp') | float(0) }}"
+      - delay:
+          minutes: "{{ wait_minutes }}"
+      - variables:
+          downtime_minutes: >-
+            {{ ((now().timestamp() - wait_minutes * 60 - last_record) / 60) | round(0) | int if last_record > 0 and now().timestamp() - wait_minutes * 60 >= last_record else -1 }}
+      - condition: template   # still notifies if the duration is unknown
+        value_template: "{{ downtime_minutes < 0 or downtime_minutes >= min_downtime }}"
+      - variables:
+          notice_text: >-
+            Home Assistant is back up.
+            {% if downtime_minutes == 0 %}It was down for less than 1 minute.
+            {% elif downtime_minutes > 0 %}It was down for about {{ [
+            (downtime_minutes // 1440) ~ ' d' if downtime_minutes >= 1440 else '',
+            (downtime_minutes % 1440 // 60) ~ ' h' if downtime_minutes % 1440 >= 60 else '',
+            (downtime_minutes % 60) ~ ' min' if downtime_minutes % 60 > 0 and downtime_minutes < 1440 else ''] | select | join(' ') }}
+            (last record {{ (last_record | timestamp_custom('%b %-d, %H:%M')) }}).{% endif %}
+      - action: persistent_notification.create
+        continue_on_error: true
+        data:
+          title: Restart
+          message: "{{ notice_text }}"
+      - action: notify.send_message
+        target:
+          entity_id: notify.phone   # (your phone's notify entity)
+        data:
+          message: "{{ notice_text }}"
+    else:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: "{{ helper }}"
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      - action: homeassistant.save_persistent_states   # write to disk right away so a sudden outage does not lose it
+        continue_on_error: true

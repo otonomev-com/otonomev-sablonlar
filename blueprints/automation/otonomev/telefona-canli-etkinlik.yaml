@@ -30,7 +30,7 @@ blueprint:
       name: '"İş sürüyor" durumları'
       description: >-
         Varlığın hangi durumlarda işin sürdüğü sayılacağı. Listede yoksa yaz. Zamanlayıcı için "active" yeter;
-        "paused" kendiliğinden sürüyor sayılır. Durumun İngilizce kodunu yaz: Geliştirici araçları → Durumlar'da
+        "paused" kendiliğinden sürüyor sayılır. Durumun İngilizce kodunu yaz: Ayarlar → Araçlar → Durumlar'da
         görünen değer.
       default: ["on", "active"]
       selector:
@@ -90,7 +90,9 @@ blueprint:
         entity: {}
     progress_max:
       name: İlerlemenin tam değeri
-      description: İlerleme değeri bu sayıya ulaşınca iş bitmiş sayılır. Yüzde için 100.
+      description: >-
+        İlerleme değeri bu sayıya ulaşınca ilerleme çubuğu dolar. Yüzde için 100. İşin bittiğini bu sayı değil, varlığın
+        durumu belirler.
       default: 100
       selector:
         number:

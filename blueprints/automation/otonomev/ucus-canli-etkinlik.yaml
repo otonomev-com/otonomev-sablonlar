@@ -8,10 +8,11 @@ blueprint:
     güncellemeler sessizdir; telefon yalnız uçuş başlayınca, kalkışta, iniş saati değişince ve inişte uyarır. İnişten
     sonra 15 dakika iniş saatini, varış terminalini ve kaç dakika erken ya da geç indiğini gösterir, sonra kapanır.
     Dokununca uçuş Flightradar24'te açılır. Alanı boşaltınca hepsi her an kapanır.
-    Gerekenler: Flightradar24 topluluk entegrasyonu (HACS, AlexandrErohin/home-assistant-flightradar24; FR24'ün resmî
-    ürünü değildir, kişisel kullanım içindir), bir metin yardımcısı (input_text), Home Assistant 2026.7 ya da sonrası ve
-    Home Assistant uygulaması (iOS 17.2+ ve Canlı Etkinlikler açık, hâlâ beta; Live Update için Android 16+, eski
-    Android'de normal güncellenen bildirim). iOS bir Canlı Etkinliği en geç 8 saatte kapatır. Flightradar24'ün
+    Gerekenler: Flightradar24 topluluk entegrasyonu (Marketplace'ten, Home Assistant 2026.11'den eskiyse HACS'tan;
+    AlexandrErohin/home-assistant-flightradar24; FR24'ün resmî ürünü değildir, kişisel kullanım içindir), bir metin
+    yardımcısı (input_text), Home Assistant 2026.7 ya da sonrası ve Home Assistant uygulaması (iOS 17.2+ ve Canlı
+    Etkinlikler açık, hâlâ beta; Live Update için Android 16+, eski Android'de normal güncellenen bildirim). iOS bir
+    Canlı Etkinliği en geç 8 saatte kapatır. Flightradar24'ün
     "Additional tracked" sensörü kurulumdan sonra kapalı gelebilir: önce onu etkinleştir ve entegrasyonu yeniden yükle.
     Rehber ve sorun giderme: https://otonomev.com/otomasyonlar/ucus-canli-etkinlik/
   domain: automation

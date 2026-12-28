@@ -45,13 +45,15 @@ blueprint:
           mode: box
     baslangic:
       name: Saat aralığının başı
-      description: Mutfak bu saatten önce boşalırsa süpürmez.
+      description: Süpürme bu saatten önce başlamaz. Saate, mutfak yukarıdaki süre kadar boş kalınca bakılır.
       default: "18:00:00"
       selector:
         time: {}
     bitis:
       name: Saat aralığının sonu
-      description: Mutfak bu saatten sonra boşalırsa süpürmez. Gece yarısını geçen aralık da olur (ör. 20:00 – 01:00).
+      description: >-
+        Süpürme bu saatten sonra başlamaz; mutfağın boş kalma süresi bu saatten önce dolmalı. Gece yarısını geçen aralık
+        da olur (ör. 20:00 – 01:00).
       default: "23:00:00"
       selector:
         time: {}

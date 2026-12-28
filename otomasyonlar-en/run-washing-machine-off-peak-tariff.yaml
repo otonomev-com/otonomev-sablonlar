@@ -6,11 +6,11 @@ mode: single
 triggers:
   - trigger: time
     at: "23:00:00"   # (start time)
-    id: saat
+    id: start_time
   - trigger: state
     entity_id: input_boolean.machine_ready   # (entity ID of the Machine ready toggle)
     to: "on"
-    id: hazir
+    id: ready
 conditions:
   - condition: state
     entity_id: input_boolean.machine_ready   # (same as above)

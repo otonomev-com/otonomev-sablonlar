@@ -3,7 +3,7 @@ blueprint:
   description: >-
     Keeps a wall-mounted or always-plugged-in tablet's battery between two percentages by turning its smart plug on and
     off. Turns the plug on when the battery drops below the lower limit and off when it goes above the upper limit. If
-    battery data stops arriving for a while, it turns the plug on so the tablet does not shut down. Guide and
+    the battery sensor stays unavailable for a while, it turns the plug on so the tablet does not shut down. Guide and
     troubleshooting: https://otonomev.com/en/automations/tablet-charge-range/
   domain: automation
   author: OtonomEv

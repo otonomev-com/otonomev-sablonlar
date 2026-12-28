@@ -1,0 +1,21 @@
+alias: Güncelleme çıkınca bildir
+description: Home Assistant Core'un yeni sürümü çıkınca telefona yeni ve kurulu sürümü yazar. (OtonomEv, O30)
+mode: queued
+triggers:
+  - trigger: state
+    entity_id:
+      - update.home_assistant_core_update   # (takip edilecek güncelleme; altına başkalarını da ekleyebilirsin)
+    attribute: latest_version
+conditions:
+  - condition: template   # (Home Assistant yeniden başlayınca aynı güncelleme yeniden bildirilmesin)
+    value_template: >-
+      {{ trigger.to_state is not none and trigger.to_state.state == 'on' and trigger.from_state is not none and trigger.from_state.state in ['on', 'off'] }}
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.telefon   # (telefonunun bildirim varlığı)
+    data:
+      title: Güncelleme çıktı
+      message: >-
+        {% set a = trigger.to_state.attributes %}{{ a.title or trigger.to_state.name }} {{ a.latest_version }} çıktı,
+        sende {{ a.installed_version }} kurulu. Önce yedek al, sonra güncelle.

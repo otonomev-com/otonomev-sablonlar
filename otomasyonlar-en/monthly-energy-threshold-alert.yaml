@@ -5,25 +5,25 @@ description: >-
 mode: queued
 triggers:
   - trigger: numeric_state
-    entity_id: sensor.monthly_electricity_consumption   # (entity ID of your monthly Utility Meter)
+    entity_id: sensor.monthly_electricity_usage   # (entity ID of your monthly Utility Meter)
     above: 240   # (warning level, kWh; here 80% of the limit)
-    id: yaklasti
+    id: approaching
   - trigger: numeric_state
-    entity_id: sensor.monthly_electricity_consumption   # (same as above)
+    entity_id: sensor.monthly_electricity_usage   # (same as above)
     above: 300   # (your monthly limit, kWh)
-    id: asti
+    id: exceeded
 conditions:
   - condition: or
     conditions:
       - condition: trigger
-        id: asti
+        id: exceeded
       - condition: numeric_state
-        entity_id: sensor.monthly_electricity_consumption   # (same as above)
+        entity_id: sensor.monthly_electricity_usage   # (same as above)
         below: 300   # (same as your monthly limit)
   # If the meter dropped out and came back, don't repeat an alert already sent since the last reset.
   - condition: template
     value_template: >-
-      {{ trigger.id == 'asti' or trigger.from_state.state | default('unknown') not in ['unavailable', 'unknown']
+      {{ trigger.id == 'exceeded' or trigger.from_state.state | default('unknown') not in ['unavailable', 'unknown']
          or as_timestamp(this.attributes.last_triggered, 0)
             < as_timestamp(state_attr(trigger.entity_id, 'last_reset'), now().timestamp()) }}
 actions:
@@ -32,6 +32,6 @@ actions:
       entity_id: notify.phone   # (your phone's notify entity)
     data:
       title: >-
-        {{ 'Electricity use exceeded your limit' if trigger.id == 'asti' else 'Electricity use is nearing your limit' }}
+        {{ 'Electricity use exceeded your limit' if trigger.id == 'exceeded' else 'Electricity use is nearing your limit' }}
       message: >-
-        {{ states('sensor.monthly_electricity_consumption') | float(0) | round(0) | int }} kWh of electricity used this month.
+        {{ states('sensor.monthly_electricity_usage') | float(0) | round(0) | int }} kWh of electricity used this month.

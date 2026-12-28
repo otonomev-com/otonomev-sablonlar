@@ -15,7 +15,7 @@ actions:
   - action: switch.turn_off
     target:
       entity_id:
-        - switch.tv_unitesi   # (kapanacak prizler; buzdolabının ve modemin prizini yazma)
+        - switch.tv_unitesi   # (kapanacak prizler; buzdolabının, modemin ve Home Assistant'ın prizini yazma)
   - action: notify.send_message
     target:
       entity_id: notify.telefon   # (telefonunun bildirim varlığı)

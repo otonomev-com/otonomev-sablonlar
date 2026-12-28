@@ -1,0 +1,113 @@
+blueprint:
+  name: Notify me when a Home Assistant update is available
+  description: >-
+    When one of the updates you chose becomes available, sends a notification with the new and the installed version. If you
+    like, it also reminds you once a week of the ones you haven't installed. It never installs anything by itself.
+    Guide and troubleshooting: https://otonomev.com/en/automations/home-assistant-update-notification/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/home-assistant-update-notification.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    guncellemeler:
+      name: Updates to watch
+      description: >-
+        Home Assistant Core, the operating system, apps, or device firmware. Choose only the ones you care about.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: update
+    bildirim:
+      name: Where to send the notification
+      description: The notify entity of the Home Assistant app on your phone.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    haftalik:
+      name: Remind me once a week
+      description: When on, a list of updates you haven't installed arrives once a week. If nothing is waiting, there is no notification.
+      default: true
+      selector:
+        boolean: {}
+    gun:
+      name: Reminder day
+      description: A day when you have time to update.
+      default: sat
+      selector:
+        select:
+          options:
+            - label: Monday
+              value: mon
+            - label: Tuesday
+              value: tue
+            - label: Wednesday
+              value: wed
+            - label: Thursday
+              value: thu
+            - label: Friday
+              value: fri
+            - label: Saturday
+              value: sat
+            - label: Sunday
+              value: sun
+    saat:
+      name: Reminder time
+      description: The time of the weekly reminder.
+      default: "11:00:00"
+      selector:
+        time: {}
+
+mode: queued
+max: 25
+max_exceeded: silent
+
+triggers:
+  # When a new version number appears, including a newer one while an update is already waiting
+  - trigger: state
+    entity_id: !input guncellemeler
+    attribute: latest_version
+    id: yeni
+  - trigger: time
+    at: !input saat
+    weekday: !input gun
+    id: hafta
+
+variables:
+  guncellemeler: !input guncellemeler
+  haftalik: !input haftalik
+  bekleyen: "{{ guncellemeler | select('is_state', 'on') | list }}"
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: yeni
+          - condition: template
+            value_template: >-
+              {{ trigger.to_state is not none and trigger.to_state.state == 'on' and trigger.from_state is not none and trigger.from_state.state in ['on', 'off'] }}
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: !input bildirim
+            data:
+              title: Update available
+              message: >-
+                {% set a = trigger.to_state.attributes %}{{ a.title or trigger.to_state.name }} {{ a.latest_version }} is available; you have {{ a.installed_version }}. Back up first, then update.{%
+                if a.get('release_url') %} Release notes: {{ a.release_url }}{% endif %}
+      - conditions:
+          - condition: trigger
+            id: hafta
+          - condition: template
+            value_template: "{{ haftalik and bekleyen | count > 0 }}"
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: !input bildirim
+            data:
+              title: Updates are waiting
+              message: >-
+                {% for g in bekleyen %}{{ state_attr(g, 'title') or state_attr(g, 'friendly_name') }} {{ state_attr(g, 'installed_version') }} → {{ state_attr(g, 'latest_version') }}{{ '. ' if loop.last else ', ' }}{% endfor %}Back up first, then update.

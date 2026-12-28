@@ -27,33 +27,33 @@ blueprint:
             - domain: binary_sensor
     bildirim_adi:
       name: Notification area name
-      description: The name you wrote in the notifications section of tapo_bolge.json. Lowercase letters, digits and underscores only.
-      default: bulasik
+      description: The name you wrote in the notifications section of tapo_zones.json. Lowercase letters, digits and underscores only.
+      default: dishwasher
       selector:
         text: {}
     renk:
       name: Color
       description: Color of the notification area.
-      default: turkuaz
+      default: turquoise
       selector:
         select:
           options:
             - label: "Turquoise"
-              value: turkuaz
+              value: turquoise
             - label: "Red"
-              value: kirmizi
+              value: red
             - label: "Green"
-              value: yesil
+              value: green
             - label: "Blue"
-              value: mavi
+              value: blue
             - label: "Purple"
-              value: mor
+              value: purple
             - label: "Amber"
               value: amber
             - label: "Warm white"
-              value: sicak_beyaz
+              value: warm_white
             - label: "White"
-              value: beyaz
+              value: white
 
 mode: queued
 
@@ -62,26 +62,26 @@ triggers:
     entity_id: !input baslatan
     from: "off"
     to: "on"
-    id: yak
+    id: light_up
   - trigger: state
     entity_id: !input sonduren
     to: "on"
-    id: sondur
+    id: clear
 
 actions:
   - choose:
       - conditions:
           - condition: trigger
-            id: yak
+            id: light_up
         sequence:
-          - action: shell_command.tapo_bildirim
+          - action: shell_command.tapo_notify
             data:
-              ad: !input bildirim_adi
-              renk: !input renk
+              name: !input bildirim_adi
+              color: !input renk
       - conditions:
           - condition: trigger
-            id: sondur
+            id: clear
         sequence:
-          - action: shell_command.tapo_bildirim_kaldir
+          - action: shell_command.tapo_clear
             data:
-              ad: !input bildirim_adi
+              name: !input bildirim_adi

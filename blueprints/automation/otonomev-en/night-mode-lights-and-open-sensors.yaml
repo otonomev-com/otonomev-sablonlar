@@ -28,8 +28,8 @@ blueprint:
     kapanacaklar:
       name: Additional entities to turn off
       description: >-
-        Optional. Smart plugs, relays, TVs, or individual lights. Do not select the plug powering your refrigerator,
-        router, or Home Assistant system.
+        Optional. Smart plugs, relays, TVs, or individual lights. Do not select the plug powering a medical device, baby
+        monitor, refrigerator, router, or your Home Assistant system.
       default: []
       selector:
         entity:

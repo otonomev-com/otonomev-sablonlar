@@ -71,7 +71,7 @@ variables:
          | rejectattr('entity_id', 'in', disarida) %}
       {% if s.state | float < esik | float %}
         {% set ad = device_name(s.entity_id) or s.name %}
-        {% set ns.liste = ns.liste + [ad ~ ' (%' ~ (s.state | float | round(0) | int) ~ ')'] %}
+        {% set ns.liste = ns.liste + [ad ~ ' (' ~ (s.state | float | round(0) | int) ~ '%)'] %}
         {% set ns.adlar = ns.adlar + [ad] %}
       {% endif %}
     {% endfor %}
@@ -82,7 +82,7 @@ variables:
          | rejectattr('entity_id', 'in', disarida) %}
       {% set ad = device_name(s.entity_id) or s.name %}
       {% if ad not in ns.adlar %}
-        {% set ns.liste = ns.liste + [ad ~ ' (battery low)'] %}
+        {% set ns.liste = ns.liste + [ad ~ ' (low battery)'] %}
       {% endif %}
     {% endfor %}
     {{ ns.liste }}
@@ -96,4 +96,4 @@ actions:
     target:
       entity_id: !input bildirim
     data:
-      message: "Devices with low battery: {{ dusukler | join(', ') }}"
+      message: "Low-battery devices: {{ dusukler | join(', ') }}"

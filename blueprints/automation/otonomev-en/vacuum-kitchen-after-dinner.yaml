@@ -45,13 +45,17 @@ blueprint:
           mode: box
     baslangic:
       name: Time window start
-      description: Will not vacuum if the kitchen empties before this time.
+      description: >-
+        Vacuuming does not start before this time. The time is checked once the kitchen has stayed empty for the minutes
+        above.
       default: "18:00:00"
       selector:
         time: {}
     bitis:
       name: Time window end
-      description: Will not vacuum if the kitchen empties after this time. Ranges crossing midnight also work (e.g. 20:00 - 01:00).
+      description: >-
+        Vacuuming does not start after this time; the kitchen must have been empty for the minutes above before then.
+        Ranges crossing midnight also work (e.g. 20:00 - 01:00).
       default: "23:00:00"
       selector:
         time: {}

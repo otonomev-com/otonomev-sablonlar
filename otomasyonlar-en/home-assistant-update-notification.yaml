@@ -1,0 +1,21 @@
+alias: Notify about updates
+description: Sends the new and the installed version to your phone when a new Home Assistant Core version is available. (OtonomEv, O30)
+mode: queued
+triggers:
+  - trigger: state
+    entity_id:
+      - update.home_assistant_core_update   # (the update to watch; you can add more below it)
+    attribute: latest_version
+conditions:
+  - condition: template   # (don't report the same update again after Home Assistant restarts)
+    value_template: >-
+      {{ trigger.to_state is not none and trigger.to_state.state == 'on' and trigger.from_state is not none and trigger.from_state.state in ['on', 'off'] }}
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notify entity)
+    data:
+      title: Update available
+      message: >-
+        {% set a = trigger.to_state.attributes %}{{ a.title or trigger.to_state.name }} {{ a.latest_version }} is available;
+        you have {{ a.installed_version }}. Back up first, then update.

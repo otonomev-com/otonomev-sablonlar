@@ -3,7 +3,7 @@ blueprint:
   description: >-
     Varlık sensörü odada birini algılayınca seçtiğin hoparlörde seçtiğin müziği (ör. bir radyo istasyonunu) çalar.
     Oda seçtiğin süre kadar boş kalınca müziği durdurur. Bu sürede geri dönersen müzik kesilmeden devam eder.
-    Banyo dışında her oda için kullanılabilir.
+    Yalnızca banyoda değil, her odada kullanılabilir.
     Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/banyoya-girince-muzik/
   domain: automation
   author: OtonomEv

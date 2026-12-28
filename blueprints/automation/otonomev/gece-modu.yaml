@@ -28,8 +28,8 @@ blueprint:
     kapanacaklar:
       name: Ayrıca kapanacaklar
       description: >-
-        İsteğe bağlı. Prizler, röleler, televizyon ya da tek tek ışıklar. Buzdolabının, modemin ve Home Assistant'ın
-        takılı olduğu prizi seçme.
+        İsteğe bağlı. Prizler, röleler, televizyon ya da tek tek ışıklar. Tıbbi cihazın, bebek telsizinin, buzdolabının,
+        modemin ve Home Assistant'ın takılı olduğu prizi seçme.
       default: []
       selector:
         entity:

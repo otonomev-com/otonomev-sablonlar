@@ -12,18 +12,18 @@ conditions:
     value_template: "{{ trigger.from_state is not none and trigger.from_state.state | int(0) > 0 }}"
 actions:
   - variables:
-      pencereler:
-        - binary_sensor.salon_penceresi   # (your own window and door sensors; one or more lines)
-        - binary_sensor.mutfak_penceresi
-        - binary_sensor.balkon_kapisi
-      acik: "{{ expand(pencereler) | selectattr('state', 'eq', 'on') | map(attribute='name') | join(', ') }}"
-      bilinmeyen: "{{ expand(pencereler) | rejectattr('state', 'in', ['on', 'off']) | map(attribute='name') | join(', ') }}"
+      window_sensors:
+        - binary_sensor.living_room_window   # (your own window and door sensors; one or more lines)
+        - binary_sensor.kitchen_window
+        - binary_sensor.balcony_door
+      open_windows: "{{ expand(window_sensors) | selectattr('state', 'eq', 'on') | map(attribute='name') | join(', ') }}"
+      unknown_windows: "{{ expand(window_sensors) | rejectattr('state', 'in', ['on', 'off']) | map(attribute='name') | join(', ') }}"
   - condition: template
-    value_template: "{{ acik | length > 0 or bilinmeyen | length > 0 }}"
+    value_template: "{{ open_windows | length > 0 or unknown_windows | length > 0 }}"
   - action: notify.send_message
     target:
-      entity_id: notify.telefon   # (your phone's notification entity)
+      entity_id: notify.phone   # (your phone's notification entity)
     data:
       message: >-
-        {% if acik %}Left open: {{ acik }}.{% endif %}
-        {% if bilinmeyen %}Status unknown: {{ bilinmeyen }}.{% endif %}
+        {% if open_windows %}Left open: {{ open_windows }}.{% endif %}
+        {% if unknown_windows %}Status unknown: {{ unknown_windows }}.{% endif %}

@@ -6,11 +6,11 @@ triggers:
   - trigger: numeric_state
     entity_id: sensor.tablet_battery   # (tablet's battery sensor)
     below: 20   # (lower limit, percentage)
-    id: dusuk
+    id: low
   - trigger: numeric_state
     entity_id: sensor.tablet_battery   # (same battery sensor)
     above: 80   # (upper limit, percentage; triggers when battery goes above this)
-    id: dolu
+    id: full
   - trigger: state
     entity_id: sensor.tablet_battery   # (same battery sensor)
     to:
@@ -18,30 +18,30 @@ triggers:
       - unknown
     for:
       minutes: 30   # (turn plug on if battery data is missing for this long)
-    id: bilgisiz
+    id: no_data
   - trigger: homeassistant   # (when Home Assistant restarts)
     event: start
-    id: baslangic
+    id: startup
 conditions: []
 actions:
   - choose:
       - conditions:
           - condition: trigger
-            id: [dusuk, bilgisiz]
+            id: [low, no_data]
         sequence:
           - action: switch.turn_on
             target:
               entity_id: switch.tablet_charger   # (tablet's charger smart plug)
       - conditions:
           - condition: trigger
-            id: dolu
+            id: full
         sequence:
           - action: switch.turn_off
             target:
               entity_id: switch.tablet_charger   # (same smart plug)
       - conditions:
           - condition: trigger
-            id: baslangic
+            id: startup
           - condition: numeric_state
             entity_id: sensor.tablet_battery   # (same battery sensor)
             below: 20   # (lower limit)
@@ -51,7 +51,7 @@ actions:
               entity_id: switch.tablet_charger   # (same smart plug)
       - conditions:
           - condition: trigger
-            id: baslangic
+            id: startup
           - condition: numeric_state
             entity_id: sensor.tablet_battery   # (same battery sensor)
             above: 80   # (upper limit)

@@ -32,7 +32,7 @@ blueprint:
       name: '"Job running" states'
       description: >-
         The states in which the job counts as running. Type one if it is not in the list. For a timer "active" is
-        enough; "paused" counts as running automatically. Use the state's English code as shown in Developer tools →
+        enough; "paused" counts as running automatically. Use the state's English code as shown in Settings → Tools →
         States.
       default: ["on", "active"]
       selector:
@@ -92,7 +92,9 @@ blueprint:
         entity: {}
     progress_max:
       name: Full progress value
-      description: The job counts as complete when the progress value reaches this number. 100 for a percentage.
+      description: >-
+        The progress bar is full when the progress value reaches this number. 100 for a percentage. The entity's state,
+        not this number, decides when the job ends.
       default: 100
       selector:
         number:
@@ -226,10 +228,10 @@ variables:
     {% elif end > 0 %}
       {% set parts = parts + ['Ends ' ~ hm(end)] %}
     {% endif %}
-    {% if pct is not none %}{% set parts = parts + ['%' ~ pct] %}{% endif %}
+    {% if pct is not none %}{% set parts = parts + [pct ~ '%'] %}{% endif %}
     {% if parts | count == 0 %}{% set parts = [state_translated(job_entity)] %}{% endif %}
     {% set msg = parts | join(' · ') ~ (('\n' ~ detail) if detail else '') %}
-    {% set crit = ('%' ~ pct) if pct is not none else (hm(end) if end > 0 else '') %}
+    {% set crit = (pct ~ '%') if pct is not none else (hm(end) if end > 0 else '') %}
     {% set data = dict(tag=tag, live_update=true, alert_once=not started, silent=not started,
                        notification_icon=icon, critical_text=crit) %}
     {% if tap_url %}{% set data = dict(data, url=tap_url, clickAction=tap_url) %}{% endif %}
