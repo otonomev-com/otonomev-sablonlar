@@ -1,0 +1,83 @@
+alias: Control a radiator valve with a room sensor
+description: >-
+  Writes the room sensor's temperature to the valve's external temperature input every 5 minutes at most; returns the
+  valve to its own reading when the sensor goes silent. (OtonomEv, O64)
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: time_pattern
+    minutes: "/5"   # (how often it may write, in minutes)
+variables:
+  sensor: sensor.living_room_temperature   # (the temperature sensor in the room)
+  external_inputs:
+    - number.living_room_valve_external_temperature   # (the valve's external temperature input; one or more lines)
+  source_entities:
+    - select.living_room_valve_temperature_source   # (temperature source setting; if the valve has none, replace these two lines with "source_entities: []")
+  min_change: 0.2   # (how many degrees of change before it writes)
+  refresh_minutes: 60   # (refresh interval in minutes even if unchanged: 30 or 60)
+  silence_hours: 3   # (hours of silence before the sensor is ignored)
+  scale: 1   # (100 if the valve wants 2100 for 21 degrees)
+  # Room temperature; empty if the sensor is offline, has been silent for too long, or reads an implausible value
+  room_temp: >-
+    {% set d = states(sensor) | float(none) %}
+    {% set low_limit, high_limit = (32, 113) if state_attr(sensor, 'unit_of_measurement') == '°F' else (0, 45) %}
+    {{ d if d is number and low_limit < d < high_limit and states[sensor].last_reported > now() - timedelta(hours=silence_hours) else none }}
+  # Has the sensor really gone silent: leave the valve's setting alone during short dropouts
+  sensor_silent: >-
+    {{ room_temp is not number and (states[sensor] is none or states[sensor].last_changed < now() - timedelta(hours=1)) }}
+conditions: []
+actions:
+  # Switch the source: external while the sensor works, the valve's own reading once it goes silent
+  - variables:
+      source_changes: >-
+        {% set ns = namespace(l=[]) %}
+        {% for k in source_entities if has_value(k) and (room_temp is number or sensor_silent) %}
+          {% set desired_source = ('on' if room_temp is number else 'off') if k.startswith('switch.')
+              else ('external' if room_temp is number else 'internal') %}
+          {% if not is_state(k, desired_source) and (k.startswith('switch.') or desired_source in (state_attr(k, 'options') or [])) %}
+            {% set ns.l = ns.l + [{'k': k, 'desired_source': desired_source}] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l }}
+  - repeat:
+      for_each: "{{ source_changes }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: "{{ repeat.item.k.startswith('switch.') }}"
+          then:
+            - action: "switch.turn_{{ repeat.item.desired_source }}"
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.k }}"
+          else:
+            - action: select.select_option
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.k }}"
+              data:
+                option: "{{ repeat.item.desired_source }}"
+  - condition: template
+    value_template: "{{ room_temp is number }}"
+  - repeat:
+      for_each: "{{ external_inputs }}"
+      sequence:
+        - variables:
+            # Stay within the range the valve accepts
+            new_value: >-
+              {% set d = (room_temp * scale) | round(1 if scale == 1 else 0) %}
+              {{ [[d, state_attr(repeat.item, 'min') | float(d)] | max, state_attr(repeat.item, 'max') | float(d)] | min }}
+        - if:
+            - condition: template
+              value_template: >-
+                {% set old_value = states(repeat.item) | float(none) %}
+                {{ states(repeat.item) not in ['unavailable'] and states[repeat.item] is not none
+                   and (old_value is not number or source_changes | count > 0 or now().minute % (refresh_minutes | int) == 0
+                        or (new_value - old_value) | abs > (min_change - 0.05) * scale) }}
+          then:
+            - action: number.set_value
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item }}"
+              data:
+                value: "{{ new_value }}"

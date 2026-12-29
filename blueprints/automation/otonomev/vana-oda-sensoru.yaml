@@ -1,0 +1,161 @@
+blueprint:
+  name: Radyatör vanasını odadaki sensöre göre ayarla
+  description: >-
+    Odadaki sıcaklık sensörünün ölçtüğü değeri vananın dış sıcaklık girişine yazar; vana peteğin yanındaki kendi ölçümü
+    yerine odanın sıcaklığına göre çalışır. En sık 5 dakikada bir, yalnız değer değiştiyse yazar. Sensörden haber
+    kesilirse yazmayı bırakır ve ayarı verdiysen vanayı kendi ölçümüne döndürür. Dış sıcaklık girişi olan vana gerekir.
+    Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/vana-oda-sensoru/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/vana-oda-sensoru.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    sensor:
+      name: Odadaki sıcaklık sensörü
+      description: Peteğe, pencereye ve güneşe yakın olmayan, oturduğun yükseklikte bir sensör seç.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: temperature
+    dis:
+      name: Vananın dış sıcaklık girişi
+      description: >-
+        Vananın dışarıdan sıcaklık aldığı sayı varlığı (number). Odada birden çok vana varsa hepsininkini ekle. Hedef
+        sıcaklığı ya da sıcaklık düzeltmesini seçme.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: number
+    kaynak:
+      name: Vananın sıcaklık kaynağı ayarı
+      description: >-
+        Varsa seç. Vananın kendi ölçümü ile dış sıcaklık arasında seçim yapan ayar: seçenekleri internal ve external olan
+        bir seçim (select) ya da aç/kapa anahtarı (switch). Sensör susunca vana bununla kendi ölçümüne döner.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - select
+                - switch
+    fark:
+      name: En küçük fark
+      description: Oda sıcaklığı vanadaki değerden bu kadar ayrılınca yazar. Küçük değer vananın pilini daha çok kullanır.
+      default: 0.2
+      selector:
+        number:
+          min: 0.1
+          max: 1
+          step: 0.1
+          unit_of_measurement: "°"
+    yenile:
+      name: Değer değişmese de yenile
+      description: Bazı vanalar uzun süre değer gelmezse kendi ölçümüne döner. Vananın istediği süreden kısa olanı seç.
+      default: "60"
+      selector:
+        select:
+          options:
+            - label: 30 dakikada bir
+              value: "30"
+            - label: Saatte bir
+              value: "60"
+    sessiz:
+      name: Sensör ne kadar susarsa güvenilmesin
+      description: Sensörün değeri bu süre boyunca hiç yenilenmezse eski sayılır ve vanaya yazılmaz.
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 12
+          step: 1
+          unit_of_measurement: saat
+    carpan:
+      name: Çarpan
+      description: Çoğu vanada 1 kalır. Vana değeri yüz katı olarak istiyorsa (21 derece için 2100) 100 yaz.
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          mode: box
+
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: time_pattern
+    minutes: "/5"
+variables:
+  sensor: !input sensor
+  dis: !input dis
+  kaynak: !input kaynak
+  fark: !input fark
+  yenile: !input yenile
+  sessiz: !input sessiz
+  carpan: !input carpan
+  # Odanın sıcaklığı; sensör kopuksa, uzun süredir susuyorsa ya da değer akla uygun değilse boş
+  oda: >-
+    {% set d = states(sensor) | float(none) %}
+    {% set alt, ust = (32, 113) if state_attr(sensor, 'unit_of_measurement') == '°F' else (0, 45) %}
+    {{ d if d is number and alt < d < ust and states[sensor].last_reported > now() - timedelta(hours=sessiz) else none }}
+  # Sensör gerçekten sustu mu: kısa kopmada vananın ayarına dokunma
+  sustu: >-
+    {{ oda is not number and (states[sensor] is none or states[sensor].last_changed < now() - timedelta(hours=1)) }}
+actions:
+  # Kaynağı değiştir: sensör çalışıyorsa dış sıcaklık, sustuysa vananın kendi ölçümü
+  - variables:
+      degisecek: >-
+        {% set ns = namespace(l=[]) %}
+        {% for k in kaynak if has_value(k) and (oda is number or sustu) %}
+          {% set hedef = ('on' if oda is number else 'off') if k.startswith('switch.') else ('external' if oda is number else 'internal') %}
+          {% if not is_state(k, hedef) and (k.startswith('switch.') or hedef in (state_attr(k, 'options') or [])) %}
+            {% set ns.l = ns.l + [{'k': k, 'hedef': hedef}] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l }}
+  - repeat:
+      for_each: "{{ degisecek }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: "{{ repeat.item.k.startswith('switch.') }}"
+          then:
+            - action: "switch.turn_{{ repeat.item.hedef }}"
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.k }}"
+          else:
+            - action: select.select_option
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.k }}"
+              data:
+                option: "{{ repeat.item.hedef }}"
+  - condition: template
+    value_template: "{{ oda is number }}"
+  - repeat:
+      for_each: "{{ dis }}"
+      sequence:
+        - variables:
+            # Vananın kabul ettiği aralığın dışına çıkma
+            yeni: >-
+              {% set d = (oda * carpan) | round(1 if carpan == 1 else 0) %}
+              {{ [[d, state_attr(repeat.item, 'min') | float(d)] | max, state_attr(repeat.item, 'max') | float(d)] | min }}
+        - if:
+            - condition: template
+              value_template: >-
+                {% set eski = states(repeat.item) | float(none) %}
+                {{ states(repeat.item) not in ['unavailable'] and states[repeat.item] is not none
+                   and (eski is not number or degisecek | count > 0 or now().minute % (yenile | int) == 0
+                        or (yeni - eski) | abs > (fark - 0.05) * carpan) }}
+          then:
+            - action: number.set_value
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item }}"
+              data:
+                value: "{{ yeni }}"

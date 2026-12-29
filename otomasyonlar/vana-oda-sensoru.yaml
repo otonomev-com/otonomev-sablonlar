@@ -1,0 +1,82 @@
+alias: Radyatör vanasını odadaki sensöre göre ayarla
+description: >-
+  Odadaki sensörün sıcaklığını en sık 5 dakikada bir vananın dış sıcaklık girişine yazar; sensör susunca vanayı kendi
+  ölçümüne döndürür. (OtonomEv, O64)
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: time_pattern
+    minutes: "/5"   # (en sık kaç dakikada bir yazsın)
+variables:
+  sensor: sensor.salon_sicakligi   # (odadaki sıcaklık sensörü)
+  dis:
+    - number.salon_vanasi_dis_sicaklik   # (vananın dış sıcaklık girişi; bir ya da daha çok satır)
+  kaynak:
+    - select.salon_vanasi_sicaklik_kaynagi   # (vananın sıcaklık kaynağı ayarı; vananda yoksa bu iki satır yerine "kaynak: []" yaz)
+  fark: 0.2   # (kaç derece değişince yazsın)
+  yenile: 60   # (değer değişmese de kaç dakikada bir yenilesin: 30 ya da 60)
+  sessiz: 3   # (sensör kaç saat susarsa güvenilmesin)
+  carpan: 1   # (vana 21 derece için 2100 istiyorsa 100)
+  # Odanın sıcaklığı; sensör kopuksa, uzun süredir susuyorsa ya da değer akla uygun değilse boş
+  oda: >-
+    {% set d = states(sensor) | float(none) %}
+    {% set alt, ust = (32, 113) if state_attr(sensor, 'unit_of_measurement') == '°F' else (0, 45) %}
+    {{ d if d is number and alt < d < ust and states[sensor].last_reported > now() - timedelta(hours=sessiz) else none }}
+  # Sensör gerçekten sustu mu: kısa kopmada vananın ayarına dokunma
+  sustu: >-
+    {{ oda is not number and (states[sensor] is none or states[sensor].last_changed < now() - timedelta(hours=1)) }}
+conditions: []
+actions:
+  # Kaynağı değiştir: sensör çalışıyorsa dış sıcaklık, sustuysa vananın kendi ölçümü
+  - variables:
+      degisecek: >-
+        {% set ns = namespace(l=[]) %}
+        {% for k in kaynak if has_value(k) and (oda is number or sustu) %}
+          {% set hedef = ('on' if oda is number else 'off') if k.startswith('switch.') else ('external' if oda is number else 'internal') %}
+          {% if not is_state(k, hedef) and (k.startswith('switch.') or hedef in (state_attr(k, 'options') or [])) %}
+            {% set ns.l = ns.l + [{'k': k, 'hedef': hedef}] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l }}
+  - repeat:
+      for_each: "{{ degisecek }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: "{{ repeat.item.k.startswith('switch.') }}"
+          then:
+            - action: "switch.turn_{{ repeat.item.hedef }}"
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.k }}"
+          else:
+            - action: select.select_option
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.k }}"
+              data:
+                option: "{{ repeat.item.hedef }}"
+  - condition: template
+    value_template: "{{ oda is number }}"
+  - repeat:
+      for_each: "{{ dis }}"
+      sequence:
+        - variables:
+            # Vananın kabul ettiği aralığın dışına çıkma
+            yeni: >-
+              {% set d = (oda * carpan) | round(1 if carpan == 1 else 0) %}
+              {{ [[d, state_attr(repeat.item, 'min') | float(d)] | max, state_attr(repeat.item, 'max') | float(d)] | min }}
+        - if:
+            - condition: template
+              value_template: >-
+                {% set eski = states(repeat.item) | float(none) %}
+                {{ states(repeat.item) not in ['unavailable'] and states[repeat.item] is not none
+                   and (eski is not number or degisecek | count > 0 or now().minute % (yenile | int) == 0
+                        or (yeni - eski) | abs > (fark - 0.05) * carpan) }}
+          then:
+            - action: number.set_value
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item }}"
+              data:
+                value: "{{ yeni }}"

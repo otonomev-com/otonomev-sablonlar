@@ -1,5 +1,6 @@
 alias: Home Assistant yeniden açıldı
-description: Home Assistant açılınca haber verir ve yaklaşık ne kadar kapalı kaldığını yazar; çalıştığı saati 5 dakikada bir yardımcıya kaydeder. (OtonomEv, O84)
+description: Home Assistant açılınca haber verir ve yaklaşık ne kadar kapalı kaldığını yazar; çalıştığı saati 5 dakikada bir yardımcıya
+  kaydeder. (OtonomEv, O84)
 mode: parallel
 max: 20
 max_exceeded: silent

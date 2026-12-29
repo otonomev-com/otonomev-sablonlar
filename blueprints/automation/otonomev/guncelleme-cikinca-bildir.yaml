@@ -88,7 +88,8 @@ actions:
             id: yeni
           - condition: template
             value_template: >-
-              {{ trigger.to_state is not none and trigger.to_state.state == 'on' and trigger.from_state is not none and trigger.from_state.state in ['on', 'off'] }}
+              {{ trigger.to_state is not none and trigger.to_state.state == 'on' and trigger.from_state is not none and
+              trigger.from_state.state in ['on', 'off'] }}
         sequence:
           - action: notify.send_message
             target:
@@ -96,7 +97,8 @@ actions:
             data:
               title: Güncelleme çıktı
               message: >-
-                {% set a = trigger.to_state.attributes %}{{ a.title or trigger.to_state.name }} {{ a.latest_version }} çıktı, sende {{ a.installed_version }} kurulu. Önce yedek al, sonra güncelle.{%
+                {% set a = trigger.to_state.attributes %}{{ a.title or trigger.to_state.name }} {{ a.latest_version }} çıktı, sende {{
+                a.installed_version }} kurulu. Önce yedek al, sonra güncelle.{%
                 if a.get('release_url') %} Sürüm notları: {{ a.release_url }}{% endif %}
       - conditions:
           - condition: trigger
@@ -110,4 +112,5 @@ actions:
             data:
               title: Bekleyen güncelleme var
               message: >-
-                {% for g in bekleyen %}{{ state_attr(g, 'title') or state_attr(g, 'friendly_name') }} {{ state_attr(g, 'installed_version') }} → {{ state_attr(g, 'latest_version') }}{{ '. ' if loop.last else ', ' }}{% endfor %}Önce yedek al, sonra güncelle.
+                {% for g in bekleyen %}{{ state_attr(g, 'title') or state_attr(g, 'friendly_name') }} {{ state_attr(g, 'installed_version')
+                }} → {{ state_attr(g, 'latest_version') }}{{ '. ' if loop.last else ', ' }}{% endfor %}Önce yedek al, sonra güncelle.

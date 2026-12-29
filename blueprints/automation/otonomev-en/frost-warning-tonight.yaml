@@ -1,0 +1,135 @@
+blueprint:
+  name: Warn in the evening if frost is expected overnight
+  description: >-
+    Checks the hourly forecast until the next morning at the time you choose each evening. If the low reaches your limit,
+    it sends a notification to your phone. It also tells you when no forecast is available. Forecasts can be wrong.
+    Guide and troubleshooting: https://otonomev.com/en/automations/frost-warning-tonight/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/frost-warning-tonight.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    hava:
+      name: Weather
+      description: A weather entity with an hourly forecast. Only entities with an hourly forecast are listed.
+      selector:
+        entity:
+          filter:
+            - domain: weather
+              supported_features:
+                - weather.WeatherEntityFeature.FORECAST_HOURLY
+    bildirim:
+      name: Where to send the notification
+      description: >-
+        The notification entity of the Home Assistant app on your phone (it carries your phone's name). You can pick
+        more than one phone.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    saat:
+      name: Time to check
+      description: Checks the forecast at this time every evening. Leave yourself time to bring things inside.
+      default: "19:00:00"
+      selector:
+        time:
+    sabah:
+      name: End of the night
+      description: Looks at the forecast up to this time the next morning.
+      default: "09:00:00"
+      selector:
+        time:
+    esik:
+      name: Temperature limit
+      description: Notifies you when the forecast low is at or below this value.
+      default: 2
+      selector:
+        number:
+          min: -30
+          max: 15
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: box
+    not_metni:
+      name: What to do
+      description: Added to the end of the notification. You can leave it empty.
+      default: Check the plants and the hose outside.
+      selector:
+        text:
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: time
+    at: !input saat
+
+variables:
+  hava: !input hava
+  sabah: !input sabah
+  esik: !input esik
+  not_metni: !input not_metni
+
+actions:
+  - variables:
+      tahmin: {}
+  # If the service does not respond, try twice more, ten minutes apart
+  - repeat:
+      while:
+        - condition: template
+          value_template: "{{ repeat.index <= 3 and tahmin | count == 0 }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: "{{ repeat.index > 1 }}"
+          then:
+            - delay:
+                minutes: 10
+        - if:
+            - condition: template
+              value_template: "{{ has_value(hava) }}"
+          then:
+            - action: weather.get_forecasts
+              continue_on_error: true
+              target:
+                entity_id: "{{ hava }}"
+              data:
+                type: hourly
+              response_variable: tahmin
+  - variables:
+      # Coldest hour from now until morning; empty if there is no forecast
+      gece: >-
+        {% set son = today_at(sabah) if today_at(sabah) > now() else today_at(sabah) + timedelta(days=1) %}
+        {% set ns = namespace(d=none, an=0) %}
+        {% for t in (tahmin[hava].forecast if hava in tahmin else []) if t.temperature is number %}
+          {% set an = as_timestamp(t.datetime) %}
+          {% if now().timestamp() - 3600 < an <= son.timestamp() and (ns.d is none or t.temperature < ns.d) %}
+            {% set ns.d = t.temperature %}{% set ns.an = an %}
+          {% endif %}
+        {% endfor %}
+        {{ {'derece': ns.d, 'an': ns.an} }}
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ gece.derece is none }}"
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: !input bildirim
+            data:
+              title: No forecast for tonight
+              message: The weather service returned no hourly forecast for tonight. Check the weather yourself.
+      - conditions:
+          - condition: template
+            value_template: "{{ gece.derece <= esik | float }}"
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: !input bildirim
+            data:
+              title: Frost possible tonight
+              message: >-
+                A low of {{ gece.derece | round(1) }} °C is expected tonight
+                (around {{ gece.an | timestamp_custom('%H:%M') }}). {{ not_metni }}

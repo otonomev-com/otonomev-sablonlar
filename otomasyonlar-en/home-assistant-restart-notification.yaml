@@ -32,7 +32,8 @@ actions:
           minutes: "{{ wait_minutes }}"
       - variables:
           downtime_minutes: >-
-            {{ ((now().timestamp() - wait_minutes * 60 - last_record) / 60) | round(0) | int if last_record > 0 and now().timestamp() - wait_minutes * 60 >= last_record else -1 }}
+            {{ ((now().timestamp() - wait_minutes * 60 - last_record) / 60) | round(0) | int if last_record > 0 and now().timestamp() -
+            wait_minutes * 60 >= last_record else -1 }}
       - condition: template   # still notifies if the duration is unknown
         value_template: "{{ downtime_minutes < 0 or downtime_minutes >= min_downtime }}"
       - variables:

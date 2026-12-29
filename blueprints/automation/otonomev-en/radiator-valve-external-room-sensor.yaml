@@ -1,0 +1,162 @@
+blueprint:
+  name: Control a radiator valve with a room sensor
+  description: >-
+    Writes the reading of a temperature sensor in the room to the valve's external temperature input, so the valve works
+    with the room temperature instead of its own reading next to the radiator. It writes every 5 minutes at most, and only
+    if the value changed. If the sensor goes silent, it stops writing and, if you picked that setting, returns the valve
+    to its own reading. Requires a valve with an external temperature input.
+    Guide and troubleshooting: https://otonomev.com/en/automations/radiator-valve-external-room-sensor/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/radiator-valve-external-room-sensor.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    sensor:
+      name: Room temperature sensor
+      description: Pick a sensor at sitting height, away from the radiator, windows, and direct sun.
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              device_class: temperature
+    dis:
+      name: External temperature input of the valve
+      description: >-
+        The number entity through which the valve accepts an outside reading. If the room has several valves, add all of
+        them. Do not pick the target temperature or the temperature offset.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: number
+    kaynak:
+      name: Temperature source setting of the valve
+      description: >-
+        Pick it if your valve has one. It chooses between the valve's own reading and the external one: a select with the
+        options internal and external, or a switch. It returns the valve to its own reading when the sensor goes silent.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - select
+                - switch
+    fark:
+      name: Smallest difference
+      description: Writes when the room differs from the value in the valve by this much. A small value uses more of the valve's battery.
+      default: 0.2
+      selector:
+        number:
+          min: 0.1
+          max: 1
+          step: 0.1
+          unit_of_measurement: "°"
+    yenile:
+      name: Refresh even if unchanged
+      description: Some valves return to their own reading if no value arrives for a long time. Pick one shorter than your valve needs.
+      default: "60"
+      selector:
+        select:
+          options:
+            - label: Every 30 minutes
+              value: "30"
+            - label: Every hour
+              value: "60"
+    sessiz:
+      name: Ignore the sensor after this much silence
+      description: If the sensor sends nothing for this long, its value counts as old and is not written to the valve.
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 12
+          step: 1
+          unit_of_measurement: hours
+    carpan:
+      name: Multiplier
+      description: Stays at 1 for most valves. If your valve wants the value times one hundred (2100 for 21 degrees), enter 100.
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          mode: box
+
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: time_pattern
+    minutes: "/5"
+variables:
+  sensor: !input sensor
+  dis: !input dis
+  kaynak: !input kaynak
+  fark: !input fark
+  yenile: !input yenile
+  sessiz: !input sessiz
+  carpan: !input carpan
+  # Room temperature; empty if the sensor is offline, has been silent for too long, or reads an implausible value
+  oda: >-
+    {% set d = states(sensor) | float(none) %}
+    {% set alt, ust = (32, 113) if state_attr(sensor, 'unit_of_measurement') == '°F' else (0, 45) %}
+    {{ d if d is number and alt < d < ust and states[sensor].last_reported > now() - timedelta(hours=sessiz) else none }}
+  # Has the sensor really gone silent: leave the valve's setting alone during short dropouts
+  sustu: >-
+    {{ oda is not number and (states[sensor] is none or states[sensor].last_changed < now() - timedelta(hours=1)) }}
+actions:
+  # Switch the source: external while the sensor works, the valve's own reading once it goes silent
+  - variables:
+      degisecek: >-
+        {% set ns = namespace(l=[]) %}
+        {% for k in kaynak if has_value(k) and (oda is number or sustu) %}
+          {% set hedef = ('on' if oda is number else 'off') if k.startswith('switch.') else ('external' if oda is number else 'internal') %}
+          {% if not is_state(k, hedef) and (k.startswith('switch.') or hedef in (state_attr(k, 'options') or [])) %}
+            {% set ns.l = ns.l + [{'k': k, 'hedef': hedef}] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l }}
+  - repeat:
+      for_each: "{{ degisecek }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: "{{ repeat.item.k.startswith('switch.') }}"
+          then:
+            - action: "switch.turn_{{ repeat.item.hedef }}"
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.k }}"
+          else:
+            - action: select.select_option
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item.k }}"
+              data:
+                option: "{{ repeat.item.hedef }}"
+  - condition: template
+    value_template: "{{ oda is number }}"
+  - repeat:
+      for_each: "{{ dis }}"
+      sequence:
+        - variables:
+            # Stay within the range the valve accepts
+            yeni: >-
+              {% set d = (oda * carpan) | round(1 if carpan == 1 else 0) %}
+              {{ [[d, state_attr(repeat.item, 'min') | float(d)] | max, state_attr(repeat.item, 'max') | float(d)] | min }}
+        - if:
+            - condition: template
+              value_template: >-
+                {% set eski = states(repeat.item) | float(none) %}
+                {{ states(repeat.item) not in ['unavailable'] and states[repeat.item] is not none
+                   and (eski is not number or degisecek | count > 0 or now().minute % (yenile | int) == 0
+                        or (yeni - eski) | abs > (fark - 0.05) * carpan) }}
+          then:
+            - action: number.set_value
+              continue_on_error: true
+              target:
+                entity_id: "{{ repeat.item }}"
+              data:
+                value: "{{ yeni }}"

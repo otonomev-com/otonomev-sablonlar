@@ -1,0 +1,135 @@
+blueprint:
+  name: Gece don bekleniyorsa akşamdan haber ver
+  description: >-
+    Her akşam seçtiğin saatte ertesi sabaha kadar olan saatlik hava tahminine bakar. En düşük sıcaklık belirlediğin
+    sınıra iniyorsa telefonuna bildirim gönderir. Tahmin alınamazsa onu da söyler. Tahmin yanılabilir.
+    Anlatım ve sorun giderme: https://otonomev.com/otomasyonlar/gece-don-uyarisi/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev/gece-don-uyarisi.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    hava:
+      name: Hava durumu
+      description: Saatlik tahmin veren hava durumu varlığı. Listede yalnızca saatlik tahmini olanlar çıkar.
+      selector:
+        entity:
+          filter:
+            - domain: weather
+              supported_features:
+                - weather.WeatherEntityFeature.FORECAST_HOURLY
+    bildirim:
+      name: Bildirim gidecek yer
+      description: >-
+        Telefonundaki Home Assistant uygulamasının bildirim varlığı (telefonunun adını taşır). Birden çok telefon
+        seçebilirsin.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: notify
+    saat:
+      name: Bakma saati
+      description: Tahmine her akşam bu saatte bakar. Dışarıdakileri içeri almaya vaktin kalsın.
+      default: "19:00:00"
+      selector:
+        time:
+    sabah:
+      name: Gecenin bitişi
+      description: Ertesi sabah bu saate kadar olan tahmine bakar.
+      default: "09:00:00"
+      selector:
+        time:
+    esik:
+      name: Sıcaklık sınırı
+      description: Tahmindeki en düşük sıcaklık bu değere eşitse ya da altındaysa haber verir.
+      default: 2
+      selector:
+        number:
+          min: -30
+          max: 15
+          step: 0.5
+          unit_of_measurement: "°C"
+          mode: box
+    not_metni:
+      name: Yapılacak iş
+      description: Bildirimin sonuna eklenir. Boş bırakabilirsin.
+      default: Dışarıdaki bitkilere ve su hortumuna bak.
+      selector:
+        text:
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: time
+    at: !input saat
+
+variables:
+  hava: !input hava
+  sabah: !input sabah
+  esik: !input esik
+  not_metni: !input not_metni
+
+actions:
+  - variables:
+      tahmin: {}
+  # Hizmet o anda yanıt vermezse onar dakika arayla iki kez daha dener
+  - repeat:
+      while:
+        - condition: template
+          value_template: "{{ repeat.index <= 3 and tahmin | count == 0 }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: "{{ repeat.index > 1 }}"
+          then:
+            - delay:
+                minutes: 10
+        - if:
+            - condition: template
+              value_template: "{{ has_value(hava) }}"
+          then:
+            - action: weather.get_forecasts
+              continue_on_error: true
+              target:
+                entity_id: "{{ hava }}"
+              data:
+                type: hourly
+              response_variable: tahmin
+  - variables:
+      # Şimdiden sabaha kadar en soğuk saat; tahmin yoksa boş
+      gece: >-
+        {% set son = today_at(sabah) if today_at(sabah) > now() else today_at(sabah) + timedelta(days=1) %}
+        {% set ns = namespace(d=none, an=0) %}
+        {% for t in (tahmin[hava].forecast if hava in tahmin else []) if t.temperature is number %}
+          {% set an = as_timestamp(t.datetime) %}
+          {% if now().timestamp() - 3600 < an <= son.timestamp() and (ns.d is none or t.temperature < ns.d) %}
+            {% set ns.d = t.temperature %}{% set ns.an = an %}
+          {% endif %}
+        {% endfor %}
+        {{ {'derece': ns.d, 'an': ns.an} }}
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ gece.derece is none }}"
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: !input bildirim
+            data:
+              title: Gece tahmini alınamadı
+              message: Hava durumu hizmeti bu gece için saatlik tahmin vermedi. Hava durumuna kendin bak.
+      - conditions:
+          - condition: template
+            value_template: "{{ gece.derece <= esik | float }}"
+        sequence:
+          - action: notify.send_message
+            target:
+              entity_id: !input bildirim
+            data:
+              title: Gece don ihtimali var
+              message: >-
+                Bu gece en düşük {{ gece.derece | round(1) | replace('.', ',') }} °C bekleniyor
+                (saat {{ gece.an | timestamp_custom('%H:%M') }} civarında). {{ not_metni }}

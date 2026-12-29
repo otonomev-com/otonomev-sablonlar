@@ -1,0 +1,52 @@
+alias: Gece don bekleniyorsa akşamdan haber ver
+description: >-
+  Her akşam 19:00'da ertesi sabah 09:00'a kadar olan tahmine bakar; en düşük sıcaklık 2 derece ya da altındaysa telefona
+  bildirim gönderir. (OtonomEv, O66)
+mode: single
+triggers:
+  - trigger: time
+    at: "19:00:00"   # (her akşam bakacağı saat)
+variables:
+  hava: weather.forecast_ev   # (saatlik tahmin veren hava durumu varlığı)
+  sabah: "09:00:00"   # (ertesi sabah hangi saate kadar baksın)
+  esik: 2   # (sınır, °C)
+conditions: []
+actions:
+  - variables:
+      tahmin: {}
+  - if:
+      - condition: template
+        value_template: "{{ has_value(hava) }}"
+    then:
+      - action: weather.get_forecasts
+        continue_on_error: true
+        target:
+          entity_id: "{{ hava }}"
+        data:
+          type: hourly
+        response_variable: tahmin
+  - variables:
+      # Şimdiden sabaha kadar en soğuk saat; tahmin yoksa boş
+      gece: >-
+        {% set son = today_at(sabah) if today_at(sabah) > now() else today_at(sabah) + timedelta(days=1) %}
+        {% set ns = namespace(d=none, an=0) %}
+        {% for t in (tahmin[hava].forecast if hava in tahmin else []) if t.temperature is number %}
+          {% set an = as_timestamp(t.datetime) %}
+          {% if now().timestamp() - 3600 < an <= son.timestamp() and (ns.d is none or t.temperature < ns.d) %}
+            {% set ns.d = t.temperature %}{% set ns.an = an %}
+          {% endif %}
+        {% endfor %}
+        {{ {'derece': ns.d, 'an': ns.an} }}
+  - condition: template
+    value_template: "{{ gece.derece is none or gece.derece <= esik }}"
+  - action: notify.send_message
+    target:
+      entity_id: notify.telefon   # (telefonunun bildirim varlığı)
+    data:
+      message: >-
+        {% if gece.derece is none %}
+        Bu gecenin hava tahmini alınamadı. Hava durumuna kendin bak.
+        {% else %}
+        Bu gece en düşük {{ gece.derece | round(1) | replace('.', ',') }} °C bekleniyor
+        (saat {{ gece.an | timestamp_custom('%H:%M') }} civarında). Dışarıdaki bitkilere ve su hortumuna bak.
+        {% endif %}

@@ -1,0 +1,52 @@
+alias: Warn in the evening if frost is expected overnight
+description: >-
+  Checks the forecast until 9:00 AM (09:00) every evening at 7:00 PM (19:00) and notifies your phone if the low is 2 °C
+  or below. (OtonomEv, O66)
+mode: single
+triggers:
+  - trigger: time
+    at: "19:00:00"   # (time to check every evening)
+variables:
+  weather_entity: weather.forecast_home   # (a weather entity with an hourly forecast)
+  morning_time: "09:00:00"   # (how far into the next morning to look)
+  frost_limit: 2   # (limit, °C)
+conditions: []
+actions:
+  - variables:
+      forecast: {}
+  - if:
+      - condition: template
+        value_template: "{{ has_value(weather_entity) }}"
+    then:
+      - action: weather.get_forecasts
+        continue_on_error: true
+        target:
+          entity_id: "{{ weather_entity }}"
+        data:
+          type: hourly
+        response_variable: forecast
+  - variables:
+      # Coldest hour from now until morning; empty if there is no forecast
+      coldest: >-
+        {% set end_time = today_at(morning_time) if today_at(morning_time) > now() else today_at(morning_time) + timedelta(days=1) %}
+        {% set ns = namespace(d=none, forecast_time=0) %}
+        {% for t in (forecast[weather_entity].forecast if weather_entity in forecast else []) if t.temperature is number %}
+          {% set forecast_time = as_timestamp(t.datetime) %}
+          {% if now().timestamp() - 3600 < forecast_time <= end_time.timestamp() and (ns.d is none or t.temperature < ns.d) %}
+            {% set ns.d = t.temperature %}{% set ns.forecast_time = forecast_time %}
+          {% endif %}
+        {% endfor %}
+        {{ {'temp': ns.d, 'forecast_time': ns.forecast_time} }}
+  - condition: template
+    value_template: "{{ coldest.temp is none or coldest.temp <= frost_limit }}"
+  - action: notify.send_message
+    target:
+      entity_id: notify.phone   # (your phone's notification entity)
+    data:
+      message: >-
+        {% if coldest.temp is none %}
+        No forecast is available for tonight. Check the weather yourself.
+        {% else %}
+        A low of {{ coldest.temp | round(1) }} °C is expected tonight
+        (around {{ coldest.forecast_time | timestamp_custom('%H:%M') }}). Check the plants and the hose outside.
+        {% endif %}
