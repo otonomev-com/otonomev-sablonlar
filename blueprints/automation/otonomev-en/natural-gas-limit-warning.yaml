@@ -1,0 +1,571 @@
+blueprint:
+  name: Warn me before I reach the natural gas limit and turn the heating down
+  description: >-
+    Asks once a week what your gas meter shows, learns how much gas your home burns in the cold and uses the weather
+    forecast to work out where the billing period will end. If the limit is at risk, it tells you. If you select a
+    thermostat, it also turns the heating down by as many degrees as needed, and goes back to your usual temperature
+    when the risk is gone.
+    Guide and troubleshooting: https://otonomev.com/en/automations/natural-gas-limit-warning/
+  domain: automation
+  author: OtonomEv
+  source_url: https://raw.githubusercontent.com/otonomev-com/otonomev-sablonlar/main/blueprints/automation/otonomev-en/natural-gas-limit-warning.yaml
+  homeassistant:
+    min_version: "2026.11.0"
+  input:
+    telefon:
+      name: Phone
+      description: The phone that gets the question. It needs the Home Assistant app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    fatura_sayaci:
+      name: Reading on the last bill
+      description: The number helper that holds the last reading on your bill. Update it when a new bill arrives.
+      selector:
+        entity:
+          filter:
+            - domain: input_number
+    fatura_tarihi:
+      name: Date of the last reading
+      description: The date helper that holds the date of that reading. Update it when a new bill arrives.
+      selector:
+        entity:
+          filter:
+            - domain: input_datetime
+    fatura_kwh:
+      name: Consumption on the bill (kWh)
+      description: >-
+        Together with the cubic meters below, it converts the meter to the unit of the limit (Sm³). Take both from the same bill.
+      selector:
+        number:
+          min: 1
+          max: 20000
+          step: any
+          mode: box
+          unit_of_measurement: kWh
+    fatura_m3:
+      name: Consumption on the bill (m³)
+      description: The last reading minus the first reading on the same bill.
+      selector:
+        number:
+          min: 1
+          max: 2000
+          step: any
+          mode: box
+          unit_of_measurement: m³
+    donem:
+      name: Billing period
+      description: The number of days between two readings.
+      default: 30
+      selector:
+        number:
+          min: 20
+          max: 45
+          mode: box
+          unit_of_measurement: days
+    gunluk_sinir:
+      name: Daily limit
+      description: >-
+        The number helper that holds your monthly limit divided by the days in the month. If the period spans two months,
+        use the smaller value.
+      selector:
+        entity:
+          filter:
+            - domain: input_number
+    hafiza:
+      name: Memory
+      description: The text helper where the automation stores what it learns. Do not type anything in it.
+      selector:
+        entity:
+          filter:
+            - domain: input_text
+    tasarruf:
+      name: Saving mode
+      description: The toggle helper the automation turns on when the limit is at risk. You can also switch it yourself.
+      selector:
+        entity:
+          filter:
+            - domain: input_boolean
+    hava:
+      name: Weather
+      description: Used to base the estimate on the weather. Without it, the automation only uses your average and sees the risk later.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: weather
+    termostat:
+      name: Thermostat or radiator valve
+      description: >-
+        The devices to turn down in saving mode. Leave out rooms you keep at a different temperature. Without one,
+        the automation only notifies you.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: climate
+    normal:
+      name: Usual temperature
+      description: The temperature you keep at home. The thermostat goes back to it when saving mode turns off.
+      default: 21
+      selector:
+        number:
+          min: 16
+          max: 26
+          step: 0.5
+          unit_of_measurement: °C
+    alt_sinir:
+      name: Lowest temperature
+      description: >-
+        Saving mode never goes below this. Choose a value above the one you use when the home is empty or at night. Keep it
+        even higher if a baby, an older person or someone ill lives with you.
+      default: 19
+      selector:
+        number:
+          min: 16
+          max: 26
+          step: 0.5
+          unit_of_measurement: °C
+    gun:
+      name: Day of the question
+      description: Sunday by default. You can choose more than one day.
+      default:
+        - sun
+      selector:
+        select:
+          multiple: true
+          options:
+            - {label: Monday, value: mon}
+            - {label: Tuesday, value: tue}
+            - {label: Wednesday, value: wed}
+            - {label: Thursday, value: thu}
+            - {label: Friday, value: fri}
+            - {label: Saturday, value: sat}
+            - {label: Sunday, value: sun}
+    saat:
+      name: Time of the question
+      description: Choose a time when you are at home.
+      default: "19:00:00"
+      selector:
+        time: {}
+
+mode: queued
+max: 20
+
+triggers:
+  - trigger: time
+    at: !input saat
+    weekday: !input gun
+    id: sor
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: GAZ_SAYAC
+    id: cevap
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: GAZ_SIFIRLA
+    id: sifirla
+  - trigger: event
+    event_type: mobile_app_notification_action
+    event_data:
+      action: GAZ_BUGUN_DOKUNMA
+    id: dokunma
+  - trigger: time_pattern
+    minutes: "0"
+    id: saatlik
+  - trigger: time
+    at: "18:30:00"
+    id: aksam
+  - trigger: state
+    entity_id: !input tasarruf
+    id: mod
+  - trigger: state
+    entity_id: !input termostat
+    attribute: temperature
+    id: hedef
+  - trigger: homeassistant
+    event: start
+    id: hedef
+  - trigger: state
+    entity_id: !input termostat
+    to: [heat, auto, heat_cool]
+    id: acildi
+
+variables:
+  telefon: !input telefon
+  servis: "{{ 'notify.mobile_app_' ~ (device_attr(telefon, 'name') | slugify) }}"
+  fatura_sayaci: !input fatura_sayaci
+  fatura_tarihi: !input fatura_tarihi
+  gunluk_sinir: !input gunluk_sinir
+  hafiza: !input hafiza
+  tasarruf: !input tasarruf
+  hava: !input hava
+  termostat: !input termostat
+  donem: !input donem
+  normal: !input normal
+  alt_sinir: !input alt_sinir
+  kwh: !input fatura_kwh
+  m3: !input fatura_m3
+
+actions:
+  # The values are read here on every run, so a queued run never writes an outdated memory
+  - variables:
+      # m³ on the meter × katsayi = Sm³ (1 Sm³ = 10.64 kWh)
+      katsayi: "{{ (kwh / 10.64 / m3) | round(4) }}"
+      fatura: "{{ states(fatura_sayaci) | float(0) }}"
+      fatura_t: "{{ as_timestamp(states(fatura_tarihi), 0) }}"
+      sinir: "{{ (states(gunluk_sinir) | float(0) * donem) | round(2) }}"
+      # Memory, separated by semicolons: s last reading, h estimate for the period, u used so far, l limit, v cap, t time of the
+      # last reading, p cold points since then (1 for each degree below 18 °C over a day), c hours counted for them,
+      # k Sm³ per point, n and g points and days learned, e day saving mode last turned off, d day the limit is reached
+      bellek: >-
+        {% set y = states(hafiza).split(';') %}{% set y = y if y | count == 13 else ['0'] * 12 + [''] %}
+        {{ dict(zip(['s', 'h', 'u', 'l', 'v', 't', 'p', 'c', 'k', 'n', 'g', 'e'], y[:12] | map('float', 0)), d=y[12]) }}
+      onceki: "{{ [bellek.s, fatura] | max if bellek.t > fatura_t else fatura }}"
+      # A decimal comma also works
+      yazilan: >-
+        {% set y = (trigger.event.data.reply_text | default('', true) | string | replace(' ', '')) if trigger.id == 'cevap' else '' %}
+        {{ (y | replace('.', '') | replace(',', '.') if ',' in y else y) | float(-1) }}
+      gecen: "{{ ((as_timestamp(now()) - fatura_t) / 86400) | round(2) }}"
+      bugun: "{{ now().toordinal() }}"
+      acik_mi: "{{ is_state(tasarruf, 'on') }}"
+      tavan: "{{ bellek.v if bellek.v > 0 else [normal - 1, alt_sinir] | max }}"
+      calisan: "{{ termostat | reject('is_state', ['off', 'unavailable', 'unknown', 'cool', 'dry', 'fan_only']) | list }}"
+      duran: "{{ termostat | select('is_state', ['off', 'unavailable', 'unknown']) | list }}"
+  - condition: template
+    value_template: "{{ states(hafiza) != 'unavailable' }}"
+  - choose:
+      # Asks once a week
+      - conditions:
+          - condition: trigger
+            id: sor
+        sequence:
+          - action: "{{ servis }}"
+            continue_on_error: true
+            data:
+              title: Natural gas
+              message: >-
+                What does the meter show?
+                {% if fatura > 0 and fatura_t > 0 and gecen > donem %}It has been {{ gecen | round | int }} days since the last reading.
+                If a new bill has arrived, update its reading and date too.{% endif %}
+              data:
+                tag: gaz_sayac
+                actions:
+                  - action: GAZ_SAYAC
+                    title: Enter
+                    behavior: textInput
+                    textInputButtonTitle: Save
+                    textInputPlaceholder: e.g. 4330
+
+      # Adds up the outdoor cold every hour
+      - conditions:
+          - condition: trigger
+            id: saatlik
+        sequence:
+          - condition: template
+            value_template: "{{ hava != '' and state_attr(hava, 'temperature') is number }}"
+          - action: input_text.set_value
+            target:
+              entity_id: "{{ hafiza }}"
+            data:
+              value: >-
+                {{ dict(bellek, p=(bellek.p + [0, 18 - state_attr(hava, 'temperature')] | max / 24) | round(2), c=bellek.c + 1).values()
+                   | join(';') | regex_replace('[.]0(?=;)', '') }}
+
+      # "Not today": saving mode turns off and the automation checks again the next evening
+      - conditions:
+          - condition: trigger
+            id: dokunma
+        sequence:
+          - action: input_text.set_value
+            target:
+              entity_id: "{{ hafiza }}"
+            data:
+              value: "{{ dict(bellek, e=bugun).values() | join(';') | regex_replace('[.]0(?=;)', '') }}"
+          - action: input_boolean.turn_off
+            target:
+              entity_id: "{{ tasarruf }}"
+
+      # "Last one was wrong": clears what it learned and asks for the right number again
+      - conditions:
+          - condition: trigger
+            id: sifirla
+        sequence:
+          - action: input_text.set_value
+            target:
+              entity_id: "{{ hafiza }}"
+            data:
+              value: >-
+                {{ dict(bellek, s=0, h=0, u=0, t=0, p=0, c=0, k=0, n=0, g=0, d='').values() | join(';') | regex_replace('[.]0(?=;)', '') }}
+          - action: "{{ servis }}"
+            continue_on_error: true
+            data:
+              title: Natural gas
+              message: I deleted the previous number. What does the meter show?
+              data:
+                tag: gaz_sayac
+                actions:
+                  - action: GAZ_SAYAC
+                    title: Enter
+                    behavior: textInput
+                    textInputButtonTitle: Save
+
+      # Saving mode: while it is on, the target cannot go above the cap; when it turns off, the usual temperature returns
+      - conditions:
+          - condition: trigger
+            id:
+              - mod
+              - hedef
+              - acildi
+        sequence:
+          - variables:
+              kapandi: "{{ trigger.id == 'mod' and trigger.from_state.state == 'on' and not acik_mi }}"
+              yuksek: >-
+                {% set ns = namespace(l=[]) %}{% for t in calisan if state_attr(t, 'temperature') | float(0) > tavan %}
+                {% set ns.l = ns.l + [t] %}{% endfor %}{{ ns.l }}
+              # A small margin for devices that round half degrees; a thermostat that was off returns when it turns on
+              donecek: >-
+                {% set ns = namespace(l=[]) %}{% for t in calisan if (state_attr(t, 'temperature') | float(0) - tavan) | abs < 0.6
+                and (kapandi or (trigger.id == 'acildi' and t == trigger.entity_id)) %}{% set ns.l = ns.l + [t] %}{% endfor %}{{ ns.l }}
+              tavan_yeni: "{{ tavan if acik_mi else (bellek.v if duran | count > 0 else 0) if kapandi or trigger.id == 'acildi' else bellek.v }}"
+          - choose:
+              - conditions: "{{ acik_mi and yuksek | count > 0 }}"
+                sequence:
+                  - action: climate.set_temperature
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ yuksek }}"
+                    data:
+                      temperature: "{{ tavan }}"
+              - conditions: "{{ not acik_mi and bellek.v > 0 and donecek | count > 0 }}"
+                sequence:
+                  - action: climate.set_temperature
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ donecek }}"
+                    data:
+                      temperature: "{{ normal }}"
+          - if: "{{ tavan_yeni != bellek.v or (kapandi and bellek.e != bugun) }}"
+            then:
+              - action: input_text.set_value
+                target:
+                  entity_id: "{{ hafiza }}"
+                data:
+                  value: >-
+                    {{ dict(bellek, v=tavan_yeni, e=bugun if kapandi else bellek.e).values() | join(';') | regex_replace('[.]0(?=;)', '') }}
+
+      # A number that does not fit is not saved
+      - conditions:
+          - condition: trigger
+            id: cevap
+          - condition: template
+            value_template: "{{ yazilan < onceki or (onceki > 0 and yazilan > onceki + 1000) }}"
+        sequence:
+          - action: "{{ servis }}"
+            continue_on_error: true
+            data:
+              title: Natural gas
+              message: >-
+                This does not fit the previous number ({{ onceki | round | int }}), so I did not save it. Could you read the meter again?
+              data:
+                tag: gaz_sayac
+                actions:
+                  - action: GAZ_SAYAC
+                    title: Enter
+                    behavior: textInput
+                    textInputButtonTitle: Save
+                    textInputPlaceholder: e.g. 4330
+                  - action: GAZ_SIFIRLA
+                    title: Last one was wrong
+
+    default:
+      # If there is an answer, learns how much the home burns. Hours without weather data count as the average of the rest.
+      - variables:
+          tahminler: {}
+          simdi: "{{ as_timestamp(now()) }}"
+          bosluk: "{{ ([0, (simdi - bellek.t) / 86400] | max) | round(4) if bellek.t > 0 else 0 }}"
+          puan: >-
+            {% if bellek.c > 0 and bellek.c >= bosluk * 12 %}{{ (bellek.p * [1, bosluk * 24 / bellek.c] | max) | round(2) }}
+            {% else %}{{ (bellek.n / bellek.g * bosluk) | round(2) if bellek.g > 0 else 0 }}{% endif %}
+          yeni: >-
+            {% if trigger.id != 'cevap' %}{{ bellek }}{% else %}
+            {% set ogren = bellek.s > 0 and bosluk >= 1 and puan >= 5 and bellek.c >= bosluk * 12 %}
+            {% set n = bellek.n + puan if ogren else bellek.n %}{% set g = bellek.g + bosluk if ogren else bellek.g %}
+            {% set k = (bellek.k * bellek.n + (yazilan - bellek.s) * katsayi) / n if ogren else bellek.k %}
+            {% set f = [1, 300 / n] | min if n > 0 else 1 %}
+            {{ dict(bellek, s=yazilan, t=simdi | int, p=0, c=0, k=k | round(4), n=(n * f) | round(1), g=(g * f) | round(1)) }}
+            {% endif %}
+      - if: "{{ hava != '' }}"
+        then:
+          - action: weather.get_forecasts
+            continue_on_error: true
+            target:
+              entity_id: "{{ hava }}"
+            data:
+              type: daily
+            response_variable: tahminler
+      # Works out the end of the period
+      - variables:
+          hesap: >-
+            {% set b = yeni %}{% set pt, bs = ((0, 0) if trigger.id == 'cevap' else (puan, bosluk)) %}
+            {% set okunan = (b.s - fatura) * katsayi %}
+            {% set ns = namespace(gunler={}, toplam=0, adet=0) %}
+            {% for f in (tahminler | default({}, true)).get(hava, {}).get('forecast', []) %}
+            {% set z = f.datetime | as_datetime | as_local %}
+            {% if z.date() > now().date() and f.temperature is number %}
+            {% set o = (f.temperature + (f.templow if f.templow | default(none) is number else f.temperature)) / 2 %}
+            {% set ns.gunler = dict(ns.gunler, **{z.strftime('%Y-%m-%d'): [0, 18 - o] | max}) %}
+            {% set ns.toplam = ns.toplam + o %}{% set ns.adet = ns.adet + 1 %}
+            {% endif %}{% endfor %}
+            {% if b.s <= 0 or fatura <= 0 or fatura_t <= 0 or sinir <= 0 or gecen > donem %}{{ {'hazir': false} }}
+            {% elif b.k > 0 and hava != '' %}
+            {% set ort = (b.n + pt) / (b.g + bs) %}{% set disari = state_attr(hava, 'temperature') %}
+            {% set t = namespace(v=[0, okunan + b.k * pt] | max, d='') %}{% set kullanilan = t.v %}
+            {% set t.v = t.v + b.k * ([0, 18 - disari] | max if disari is number else ort) * (24 - now().hour) / 24 %}
+            {% if t.v >= sinir %}{% set t.d = now().strftime('%Y-%m-%d') %}{% endif %}
+            {% set son = (fatura_t + donem * 86400) | as_datetime | as_local %}
+            {% for i in range(1, donem | int + 1) %}{% set z = now() + timedelta(days=i) %}{% if z.date() < son.date() %}
+            {% set t.v = t.v + b.k * ns.gunler.get(z.strftime('%Y-%m-%d'), ort) %}
+            {% if t.v >= sinir and not t.d %}{% set t.d = z.strftime('%Y-%m-%d') %}{% endif %}{% endif %}{% endfor %}
+            {{ {'hazir': true, 'tahmin': t.v | round(1), 'kullanilan': kullanilan | round(1), 'dolma': t.d, 'veri': b.g,
+                'gun': ns.adet, 'hava': (ns.toplam / ns.adet) | round(1) if ns.adet > 0 else 99} }}
+            {% else %}
+            {% set okuma_gun = (b.t - fatura_t) / 86400 %}
+            {% if okuma_gun >= 3 and okunan > 0 %}{% set gunde = okunan / okuma_gun %}
+            {% set dolma = (fatura_t + sinir / gunde * 86400) | timestamp_custom('%Y-%m-%d') if gunde * donem > sinir else '' %}
+            {{ {'hazir': true, 'tahmin': (gunde * donem) | round(1), 'kullanilan': (gunde * gecen) | round(1), 'dolma': dolma,
+                'veri': okuma_gun, 'gun': 0, 'hava': 99} }}
+            {% else %}{{ {'hazir': false} }}{% endif %}
+            {% endif %}
+      - variables:
+          yuzde: "{{ (hesap.tahmin / sinir * 100) | round(1) if hesap.hazir else 0 }}"
+          ay: >-
+            {{ ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November',
+                'December'] }}
+          gunu: >-
+            {% if hesap.hazir and hesap.dolma %}{% set z = hesap.dolma | as_datetime %}{{ ay[z.month - 1] ~ ' ' ~ z.day }}{% endif %}
+          # Cut needed in the days left / 7% = degrees (Türkiye's energy ministry: 1 degree is about 7%)
+          gereken: >-
+            {{ ((hesap.tahmin - sinir * 0.98) / [hesap.tahmin - hesap.kullanilan, 1] | max / 0.07) | round(2)
+               if hesap.hazir else 0 }}
+          # Goes down by 1 degree an evening at most
+          ilk_tavan: "{{ [normal - 1, alt_sinir] | max }}"
+          yeni_tavan: "{{ [normal - [[gereken | round(0, 'ceil'), 1] | max, normal - alt_sinir] | min, tavan - 1] | max }}"
+          ilk_yazi: "{{ ilk_tavan | string | replace('.0', '') }} °C"
+          yeni_yazi: "{{ yeni_tavan | string | replace('.0', '') }} °C"
+          karar: >-
+            {% if not hesap.hazir %}{{ 'bitti' if acik_mi and gecen > donem and bellek.h > 0 else 'yok' }}
+            {% elif bellek.u <= sinir * 1.03 < hesap.kullanilan %}asildi
+            {% elif not acik_mi and yuzde > 100 and hesap.veri >= 6.5 and hesap.kullanilan <= sinir * 1.03 and bellek.e != bugun %}ac
+            {% elif acik_mi and yuzde < 93 %}kapat
+            {% elif acik_mi and yeni_tavan != tavan and (yeni_tavan < tavan and trigger.id == 'aksam' or gereken < normal - tavan - 1.3) %}degistir
+            {% else %}yok{% endif %}
+          # If a helper cannot be read for a moment, the last result stays; it resets when the period ends
+          kalsin: "{{ not hesap.hazir and gecen <= donem }}"
+      - action: input_text.set_value
+        target:
+          entity_id: "{{ hafiza }}"
+        data:
+          value: >-
+            {{ dict(yeni, v={'ac': ilk_tavan, 'degistir': yeni_tavan}.get(karar, yeni.v),
+               h=hesap.tahmin | round | int if hesap.hazir else yeni.h if kalsin else 0,
+               u=hesap.kullanilan | round | int if hesap.hazir else yeni.u if kalsin else 0,
+               l=sinir | round | int, d=hesap.dolma if hesap.hazir else yeni.d if kalsin else '').values()
+               | join(';') | regex_replace('[.]0(?=;)', '') }}
+      - choose:
+          - conditions: "{{ karar == 'ac' }}"
+            sequence:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: "{{ tasarruf }}"
+              - action: "{{ servis }}"
+                continue_on_error: true
+                data:
+                  title: Natural gas limit
+                  message: >-
+                    {% if hesap.hava < 5 %}Cold weather is coming: an average of {{ hesap.hava | round | int }} °C over the next {{ hesap.gun }}
+                    days. {% endif %}At this rate you reach the limit on {{ gunu }}.
+                    {% if termostat %}Saving mode is on. The home stays at {{ ilk_yazi }} at most.{% else %}Try setting the room thermostat to
+                    {{ ilk_yazi }}.{% endif %}{% if gereken > normal - alt_sinir %} Turning it down may not be enough.{% endif %}
+                  data:
+                    tag: gaz_sinir
+                    actions: "{{ [{'action': 'GAZ_BUGUN_DOKUNMA', 'title': 'Not today'}] if termostat else [] }}"
+          - conditions: "{{ karar in ['asildi', 'bitti'] }}"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: "{{ tasarruf }}"
+              - action: "{{ servis }}"
+                continue_on_error: true
+                data:
+                  title: Natural gas limit
+                  message: >-
+                    {% if trigger.id == 'cevap' %}Saved. {% endif %}{% if karar == 'asildi' %}By this estimate you have passed the
+                    limit for this period: about {{ hesap.kullanilan | round | int }} Sm³, limit {{ sinir | round | int }} Sm³.
+                    {% if acik_mi %}Saving mode is off. Turn it back on if you want to keep saving.{% endif %}
+                    {% else %}The billing period is over, so saving mode is off. The estimate starts again when you enter the
+                    reading and date of the new bill.{% endif %}
+                  data:
+                    tag: gaz_sinir
+          - conditions: "{{ karar == 'kapat' }}"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: "{{ tasarruf }}"
+              - action: "{{ servis }}"
+                continue_on_error: true
+                data:
+                  title: Natural gas
+                  message: >-
+                    The risk is gone. Estimate for the period: {{ hesap.tahmin | round | int }} Sm³, limit {{ sinir | round | int }} Sm³.
+                    {% if termostat %}Saving mode is off.{% endif %}
+                  data:
+                    tag: gaz_sinir
+          - conditions: "{{ karar == 'degistir' }}"
+            sequence:
+              - variables:
+                  ayarlanacak: >-
+                    {% set ns = namespace(l=[]) %}{% for t in calisan %}{% set h = state_attr(t, 'temperature') | float(0) %}
+                    {% if h > yeni_tavan or ((h - tavan) | abs < 0.6 and yeni_tavan > tavan) %}{% set ns.l = ns.l + [t] %}{% endif %}
+                    {% endfor %}{{ ns.l }}
+              - if: "{{ ayarlanacak | count > 0 }}"
+                then:
+                  - action: climate.set_temperature
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ ayarlanacak }}"
+                    data:
+                      temperature: "{{ yeni_tavan }}"
+              - action: "{{ servis }}"
+                continue_on_error: true
+                data:
+                  title: Natural gas limit
+                  message: >-
+                    Estimate for the period: {{ hesap.tahmin | round | int }} Sm³, limit {{ sinir | round | int }} Sm³.
+                    {% if termostat %}The home now stays at {{ yeni_yazi }} at most.{% else %}Set the room thermostat to {{ yeni_yazi }}.{% endif %}
+                  data:
+                    tag: gaz_sinir
+                    actions: "{{ [{'action': 'GAZ_BUGUN_DOKUNMA', 'title': 'Not today'}] if termostat else [] }}"
+          - conditions:
+              - condition: trigger
+                id: cevap
+            sequence:
+              - action: "{{ servis }}"
+                continue_on_error: true
+                data:
+                  title: Natural gas
+                  message: >-
+                    Saved.
+                    {% if fatura <= 0 or fatura_t <= 0 or sinir <= 0 %}For the estimate, also enter the reading and date on your bill and the daily limit.
+                    {% elif gecen > donem %}It has been {{ gecen | round | int }} days since the last reading. For a new estimate, enter
+                    the reading and date of the new bill.
+                    {% elif not hesap.hazir %}The estimate starts 3 days after the last reading.
+                    {% elif hesap.kullanilan > sinir %}By this estimate you have reached the limit for this period: about
+                    {{ hesap.kullanilan | round | int }} Sm³, limit {{ sinir | round | int }} Sm³.
+                    {% else %}Estimate for the period: {{ hesap.tahmin | round | int }} Sm³, limit {{ sinir | round | int }} Sm³.{% endif %}
+                  data:
+                    tag: gaz_sayac
